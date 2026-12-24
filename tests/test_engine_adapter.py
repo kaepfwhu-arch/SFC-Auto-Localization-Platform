@@ -431,6 +431,12 @@ sha256 = "{digest}"
             identify_state = ProjectStore(private_root).get_state(manifest["game_id"])
             self.assertEqual(identify_state["stages"]["identify"]["status"], "done")
 
+            blocked_error = StringIO()
+            with redirect_stderr(blocked_error):
+                blocked_code = platform_main(common + ["--stage-id", "extract"])
+            self.assertEqual(blocked_code, 2)
+            self.assertIn("requires done prerequisites: analyze", blocked_error.getvalue())
+
             analyze_output = StringIO()
             with redirect_stdout(analyze_output):
                 analyze_code = platform_main(common + ["--stage-id", "analyze"])
@@ -438,11 +444,12 @@ sha256 = "{digest}"
             state = ProjectStore(private_root).get_state(manifest["game_id"])
             self.assertEqual(state["stages"]["analyze"]["status"], "done")
 
-            blocked_error = StringIO()
-            with redirect_stderr(blocked_error):
-                blocked_code = platform_main(common + ["--stage-id", "extract"])
-            self.assertEqual(blocked_code, 2)
-            self.assertIn("requires done prerequisites", blocked_error.getvalue())
+            codec_output = StringIO()
+            with redirect_stdout(codec_output):
+                codec_code = platform_main(common + ["--stage-id", "analyze_codecs"])
+            self.assertEqual(codec_code, 3, codec_output.getvalue())
+            final_state = ProjectStore(private_root).get_state(manifest["game_id"])
+            self.assertEqual(final_state["stages"]["analyze_codecs"]["status"], "not_implemented")
             self.assertEqual(
                 hashlib.sha256(rom_path.read_bytes()).hexdigest(),
                 digest,
