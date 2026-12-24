@@ -1,0 +1,201 @@
+"""Baseline/candidate emulator-capture comparison with strict provenance checks."""
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+from typing import Any
+
+from .capture import (
+    CaptureIntakeError,
+    _artifact_path,
+    _load_capture_manifest,
+    _sha256_file,
+)
+
+
+class CaptureComparisonError(ValueError):
+    """Raised when two capture packages are not safely comparable."""
+
+
+def _canonical(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+def _manifest_artifacts(manifest: dict[str, Any], root: str | Path) -> dict[str, dict[str, Any]]:
+    root_input = Path(root).expanduser()
+    if root_input.is_symlink():
+        raise CaptureComparisonError("artifact root must not be a symbolic link")
+    try:
+        resolved_root = root_input.resolve(strict=True)
+    except OSError as exc:
+        raise CaptureComparisonError(f"artifact root does not exist: {root_input}: {exc}") from exc
+    if not resolved_root.is_dir():
+        raise CaptureComparisonError(f"artifact root is not a directory: {resolved_root}")
+
+    result: dict[str, dict[str, Any]] = {}
+    for item in manifest["artifacts"]:
+        kind = item["kind"]
+        if kind in result:
+            raise CaptureComparisonError(f"capture contains duplicate artifact kind: {kind}")
+        try:
+            path = _artifact_path(resolved_root, item["path"])
+            digest = _sha256_file(path, label=f"{kind} artifact")
+        except CaptureIntakeError as exc:
+            raise CaptureComparisonError(str(exc)) from exc
+        declared = item.get("sha256")
+        if declared is not None and declared != digest:
+            raise CaptureComparisonError(f"{kind} artifact SHA-256 mismatch: {item['path']}")
+        result[kind] = {
+            "path": path,
+            "relative_path": item["path"],
+            "sha256": digest,
+            "size_bytes": path.stat().st_size,
+        }
+    if "screenshot" not in result:
+        raise CaptureComparisonError("both captures must include a screenshot artifact")
+    return result
+
+
+def _changed_ranges(left: bytes, right: bytes, *, max_ranges: int = 64) -> tuple[int, list[dict[str, int]], bool]:
+    if len(left) != len(right):
+        raise CaptureComparisonError(
+            f"VRAM sizes differ: baseline={len(left)}, candidate={len(right)}"
+        )
+    changed = 0
+    ranges: list[dict[str, int]] = []
+    start: int | None = None
+    previous = -2
+    truncated = False
+    for offset, (a, b) in enumerate(zip(left, right)):
+        if a != b:
+            changed += 1
+            if start is None:
+                start = offset
+            elif offset != previous + 1:
+                if len(ranges) < max_ranges:
+                    ranges.append({"start_offset": start, "end_offset_exclusive": previous + 1})
+                else:
+                    truncated = True
+                start = offset
+            previous = offset
+        elif start is not None:
+            if len(ranges) < max_ranges:
+                ranges.append({"start_offset": start, "end_offset_exclusive": previous + 1})
+            else:
+                truncated = True
+            start = None
+            previous = -2
+    if start is not None:
+        if len(ranges) < max_ranges:
+            ranges.append({"start_offset": start, "end_offset_exclusive": previous + 1})
+        else:
+            truncated = True
+    return changed, ranges, truncated
+
+
+def compare_capture_packages(
+    *,
+    baseline_manifest_path: str | Path,
+    baseline_artifact_root: str | Path,
+    candidate_manifest_path: str | Path,
+    candidate_artifact_root: str | Path,
+) -> dict[str, Any]:
+    """Compare exact artifacts only after proving the capture conditions match."""
+    try:
+        baseline = _load_capture_manifest(baseline_manifest_path)
+        candidate = _load_capture_manifest(candidate_manifest_path)
+    except CaptureIntakeError as exc:
+        raise CaptureComparisonError(str(exc)) from exc
+
+    equality_checks = {
+        "game_id": baseline["game_id"] == candidate["game_id"],
+        "source_rom_sha256": baseline["source_rom_sha256"] == candidate["source_rom_sha256"],
+        "scene_id": baseline["scene_id"] == candidate["scene_id"],
+        "emulator_identity": _canonical(baseline["emulator"]) == _canonical(candidate["emulator"]),
+        "input_route": _canonical(baseline["input_route"]) == _canonical(candidate["input_route"]),
+    }
+    failed = [key for key, passed in equality_checks.items() if not passed]
+    if failed:
+        raise CaptureComparisonError(
+            "baseline and candidate captures are not comparable; mismatched fields: "
+            + ", ".join(failed)
+        )
+
+    baseline_files = _manifest_artifacts(baseline, baseline_artifact_root)
+    candidate_files = _manifest_artifacts(candidate, candidate_artifact_root)
+
+    baseline_screen = baseline_files["screenshot"]
+    candidate_screen = candidate_files["screenshot"]
+    screenshot = {
+        "status": "compared",
+        "baseline_sha256": baseline_screen["sha256"],
+        "candidate_sha256": candidate_screen["sha256"],
+        "baseline_size_bytes": baseline_screen["size_bytes"],
+        "candidate_size_bytes": candidate_screen["size_bytes"],
+        "file_bytes_equal": baseline_screen["sha256"] == candidate_screen["sha256"],
+        "comparison_scope": "file_sha256_only",
+    }
+
+    baseline_vram = baseline_files.get("vram_dump")
+    candidate_vram = candidate_files.get("vram_dump")
+    vram: dict[str, Any]
+    if baseline_vram is None and candidate_vram is None:
+        vram = {
+            "status": "unavailable",
+            "reason": "Neither capture contains a VRAM artifact.",
+        }
+    elif baseline_vram is None or candidate_vram is None:
+        vram = {
+            "status": "not_comparable",
+            "reason": "Only one capture contains a VRAM artifact.",
+            "baseline_available": baseline_vram is not None,
+            "candidate_available": candidate_vram is not None,
+        }
+    else:
+        baseline_bytes = baseline_vram["path"].read_bytes()
+        candidate_bytes = candidate_vram["path"].read_bytes()
+        changed, ranges, truncated = _changed_ranges(baseline_bytes, candidate_bytes)
+        vram = {
+            "status": "compared",
+            "size_bytes": len(baseline_bytes),
+            "baseline_sha256": baseline_vram["sha256"],
+            "candidate_sha256": candidate_vram["sha256"],
+            "differing_bytes": changed,
+            "differing_ranges": ranges,
+            "ranges_truncated": truncated,
+        }
+
+    settings_note = (
+        "Emulator settings/configuration fingerprints are not part of capture schema v1; "
+        "matching emulator/core version and route does not prove every rendering option is identical."
+    )
+    complete = vram.get("status") == "compared"
+    report = {
+        "schema_version": 1,
+        "status": "done" if complete else "partial",
+        "game_id": baseline["game_id"],
+        "scene_id": baseline["scene_id"],
+        "baseline": {
+            "capture_id": baseline["capture_id"],
+            "tested_rom_sha256": baseline["tested_rom_sha256"],
+        },
+        "candidate": {
+            "capture_id": candidate["capture_id"],
+            "tested_rom_sha256": candidate["tested_rom_sha256"],
+        },
+        "compatibility": {
+            **equality_checks,
+            "tested_roms_differ": baseline["tested_rom_sha256"] != candidate["tested_rom_sha256"],
+            "settings_fingerprint": "not_recorded",
+        },
+        "screenshot": screenshot,
+        "vram": vram,
+        "notes": [
+            settings_note,
+            "Screenshot comparison is file-hash comparison only; it is not a pixel-level visual-difference report.",
+            "VRAM byte differences identify changed PPU memory bytes, not their semantic meaning or visual correctness.",
+            "Human inspection is still required before either capture can be accepted as a game QA result.",
+        ],
+    }
+    return report
