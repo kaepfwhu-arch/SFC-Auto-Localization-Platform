@@ -152,9 +152,15 @@ class PinnedEngineIntegrationTests(unittest.TestCase):
             rom_path.write_bytes(original)
             digest = hashlib.sha256(original).hexdigest()
             (game_dir / "game.toml").write_text(
-                '[game]\\nid = "synthetic-fixture"\\n'
-                f'\\n[rom]\\nsha256 = "{digest}"\\n'
-                '\\n[emulator]\\nlua = ["scripts/acceptance.lua"]\\n',
+                f'''[game]
+id = "synthetic-fixture"
+
+[rom]
+sha256 = "{digest}"
+
+[emulator]
+lua = ["scripts/acceptance.lua"]
+''',
                 encoding="utf-8",
             )
             project = {
