@@ -40,7 +40,9 @@ The public CI repository is the candidate source for the reusable NextGen `sfclo
 
 ## Current implementation boundary
 
-This repository is being initialized. It does not yet contain an executable orchestrator, model-provider integration, or a background agent scheduler.
+The repository now contains a working CLI/control layer for private project registration, pinned engine stage catalogs, prerequisite-gated single-stage execution, reviewed evidence records, explicit retry/invalidation history, translation-job packaging and result validation, and local emulator-capture artifact intake.
+
+It does not yet provide native desktop control of Mesen 2 or Snes9x, model-provider invocation, or a background agent scheduler. The capture intake verifies local files and provenance metadata after a trusted local runner has produced them; it does not launch an emulator or replay a route.
 
 The reusable `sfcloc` engine can create and validate translation batches and perform several analysis, build, QA, and BPS tasks. It does not itself call an AI model. Text-location automation and compression detection remain incomplete; some font/code-hook modes require game-specific implementation and emulator evidence.
 
@@ -53,4 +55,4 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for subsystem boundaries and [d
 - sfcloc adapter: pinned to an exact public engine commit; synthetic LoROM integration tests exercise identity, stage execution, status preservation and source-ROM immutability.
 - Translation gateway: versioned job/result envelopes, content hashes and deterministic import checks; no AI provider is invoked by the platform yet.
 
-Use the [Project Store](docs/PROJECT_STORE.md) to register private project metadata, pin the engine stage catalog, enforce prerequisite completion, execute one stage at a time through the pinned adapter, record outcomes and maintain reviewed evidence records. Use the [Translation CLI](docs/CLI.md) to package engine exports and validate returned translations. See [Engine Adapter](docs/ENGINE_ADAPTER.md), [Translation Gateway](docs/TRANSLATION_GATEWAY.md), and [Implementation Roadmap](docs/ROADMAP.md) for verified scope and remaining work.
+Use the [Project Store](docs/PROJECT_STORE.md) to register private project metadata, pin the engine stage catalog, enforce prerequisite completion, execute one stage at a time through the pinned adapter, record outcomes and maintain reviewed evidence records. Use the [Translation CLI](docs/CLI.md) to package engine exports, validate returned translations, and ingest local emulator captures. The [Emulator Capture Contract](docs/EMULATOR_CAPTURE_CONTRACT.md) specifies the versioned manifest, privacy rules, verification boundary and remaining local-adapter work. See [Engine Adapter](docs/ENGINE_ADAPTER.md), [Translation Gateway](docs/TRANSLATION_GATEWAY.md), and [Implementation Roadmap](docs/ROADMAP.md) for verified scope and remaining work.
