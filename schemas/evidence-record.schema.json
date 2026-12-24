@@ -34,9 +34,16 @@
     },
     "command": {"type": "string"},
     "scene": {"type": "string"},
-    "reviewed_by": {"type": "string"},
+    "reviewed_by": {"type": "string", "minLength": 1},
+    "reviewed_at": {"type": "string", "format": "date-time"},
     "created_at": {"type": "string", "format": "date-time"},
     "related_evidence": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
     "artifact_hashes": {"type": "object", "additionalProperties": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}
-  }
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"status": {"enum": ["confirmed", "rejected"]}}, "required": ["status"]},
+      "then": {"required": ["reviewed_by", "reviewed_at"]}
+    }
+  ]
 }
