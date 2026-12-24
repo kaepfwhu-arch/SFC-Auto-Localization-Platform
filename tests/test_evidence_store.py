@@ -145,6 +145,47 @@ class EvidenceStoreTests(unittest.TestCase):
             self.assertEqual(rejected["status"], "rejected")
             self.assertIn("reviewed_at", rejected)
 
+    def test_stage_references_require_reviewed_evidence_and_optional_artifact_hashes(self):
+        with tempfile.TemporaryDirectory() as temp:
+            store = self.make_store(Path(temp))
+            record = evidence_record()
+            record["artifact_hashes"] = {"capture.png": "c" * 64}
+            store.add(record)
+
+            with self.assertRaisesRegex(EvidenceStoreError, "must be confirmed"):
+                store.validate_references([record["evidence_id"]])
+
+            confirmed = store.review(
+                record["evidence_id"],
+                status="confirmed",
+                reviewed_by="independent-reviewer",
+                reviewed_at="2026-12-24T06:00:00Z",
+            )
+            self.assertEqual(
+                store.validate_references([record["evidence_id"]]),
+                [confirmed],
+            )
+            self.assertEqual(
+                store.validate_references(
+                    [record["evidence_id"]], require_artifacts=True
+                ),
+                [confirmed],
+            )
+
+            no_artifact = evidence_record()
+            no_artifact["evidence_id"] = "synthetic-text-read-no-artifact"
+            store.add(no_artifact)
+            store.review(
+                no_artifact["evidence_id"],
+                status="confirmed",
+                reviewed_by="independent-reviewer",
+                reviewed_at="2026-12-24T06:01:00Z",
+            )
+            with self.assertRaisesRegex(EvidenceStoreError, "artifact_hashes"):
+                store.validate_references(
+                    [no_artifact["evidence_id"]], require_artifacts=True
+                )
+
     def test_duplicate_ids_and_invalid_address_domains_are_rejected(self):
         with tempfile.TemporaryDirectory() as temp:
             store = self.make_store(Path(temp))
