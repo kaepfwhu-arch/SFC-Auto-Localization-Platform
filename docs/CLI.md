@@ -120,6 +120,6 @@ python -m sfc_platform execute-stage \
   --stage-id identify
 ~~~
 
-The ROM filename, size, CRC32, SHA-256 and mapper are checked against the manifest. The original source ROM is never used as the build output; the adapter executes the engine stage in the supplied private workspace and verifies that the source SHA-256 is unchanged.
+The ROM filename, size, CRC32, SHA-256 and mapper are checked against the manifest. The supplied workspace path must exactly match the registered manifest path. The original source ROM is never used as the build output; the adapter executes the engine stage in that private workspace and verifies that the source SHA-256 is unchanged.
 
 Run one stage per command. Only stages whose declared prerequisites are all done can start. A stage returning waiting, skipped, blocked or not_implemented is recorded with that exact status and exits with code 3; a completed stage exits 0; invalid input or failed stage exits 2. A done stage cannot be silently rerun.
