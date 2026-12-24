@@ -5,6 +5,7 @@ exact commit and returns truthful stage statuses plus content hashes.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -43,7 +44,7 @@ def main():
             "fonttools": importlib.util.find_spec("fontTools") is not None,
             "asar": shutil.which("asar") is not None,
             "flips": shutil.which("flips") is not None,
-            "mesen_agent": bool(__import__("os").environ.get("SFCLOC_MESEN_AGENT")),
+            "mesen_agent": shutil.which(__import__("os").environ.get("SFCLOC_MESEN_AGENT") or "mesen-agent") is not None,
         }
         return {
             "status": "done",
@@ -276,7 +277,10 @@ class SfclocEngineAdapter:
                   status: str, *, stage_id: str | None = None,
                   notes: list[str] | None = None, outputs: dict[str, str] | None = None,
                   **details: Any) -> dict[str, Any]:
-        payload = self._project_payload(project) if project is not None else {}
+        try:
+            payload = self._project_payload(project) if project is not None else {}
+        except (EngineAdapterError, OSError, ValueError, TypeError):
+            payload = {}
         return {
             "engine": identity or {
                 "name": "sfcloc", "version": "unknown",
@@ -296,7 +300,22 @@ class SfclocEngineAdapter:
         identity = None
         try:
             identity = self._identity()
-            result = self._invoke(mode, project, stage_id=stage_id, **kwargs)
+            source_path = None
+            source_before = None
+            if project is not None and mode == "run_stage":
+                project_payload = self._project_payload(project)
+                source_path = Path(project_payload["rom_path"])
+                source_before = hashlib.sha256(source_path.read_bytes()).hexdigest()
+                if source_before != project_payload["source_rom_sha256"]:
+                    raise EngineAdapterError("source ROM SHA-256 does not match project manifest")
+                try:
+                    result = self._invoke(mode, project, stage_id=stage_id, **kwargs)
+                finally:
+                    source_after = hashlib.sha256(source_path.read_bytes()).hexdigest()
+                    if source_after != source_before:
+                        raise EngineAdapterError("source ROM changed during engine stage; original is no longer trusted")
+            else:
+                result = self._invoke(mode, project, stage_id=stage_id, **kwargs)
             status = result.pop("status", "done")
             if status not in {
                 "pending", "ready", "running", "done", "failed",
