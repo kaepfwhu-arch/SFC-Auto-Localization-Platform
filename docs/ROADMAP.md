@@ -54,10 +54,12 @@ Acceptance: a synthetic job round-trips through export, translation fixture and 
 - [ ] Standardize evidence records for ROM offsets, CPU addresses, WRAM and VRAM.
 - [x] Preserve raw-byte excerpts, ROM hash, tool version, method, command, scene, reviewer and artifact hashes in evidence records.
 - [x] Add candidate/hypothesis review and explicit promotion to confirmed or rejected.
+- [x] Link only confirmed, same-project, same-source-ROM evidence IDs to stage provenance.
+- [x] Require confirmed artifact-hash evidence before marking the emulator stage done.
 - [ ] Integrate Mesen/Snes9x adapters as optional tools.
 - [ ] Keep automatic text location and compression detection marked incomplete until validated.
 
-Acceptance: candidate findings cannot silently become confirmed; runtime evidence is linked to the exact ROM hash.
+Acceptance: candidate findings cannot silently become confirmed; stage evidence references must resolve to reviewed records bound to the exact ROM hash; emulator completion requires artifact hashes. Raw screenshot and dump files remain private.
 
 ## Phase 5 — Font, build and QA gates
 
@@ -90,4 +92,4 @@ Acceptance: every task is auditable, resumable, cancellable and cannot approve o
 
 ## Immediate next task
 
-Connect emulator capture metadata and verified artifacts to evidence records and stage provenance. Then add retry-attempt history and project-level invalidation rules for upstream changes without weakening the immutable done-stage policy. Keep provider integration behind explicit user-selected configuration. The platform remains an orchestration layer; it must not claim direct AI model execution without an explicitly configured provider.
+Integrate optional Mesen/Snes9x capture adapters that create private artifact metadata for human review. Then add retry-attempt history and project-level invalidation rules for upstream changes without weakening the immutable done-stage policy. Keep provider integration behind explicit user-selected configuration. The platform remains an orchestration layer; it must not claim direct AI model execution without an explicitly configured provider.
