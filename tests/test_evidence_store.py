@@ -174,6 +174,7 @@ class EvidenceStoreTests(unittest.TestCase):
 
             no_artifact = evidence_record()
             no_artifact["evidence_id"] = "synthetic-text-read-no-artifact"
+            no_artifact.pop("artifact_hashes", None)
             store.add(no_artifact)
             store.review(
                 no_artifact["evidence_id"],
