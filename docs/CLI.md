@@ -1,0 +1,58 @@
+# Translation CLI
+
+The platform CLI packages engine exports for an external translator and validates returned envelopes. It does not call an AI provider. Run it from a checkout of this repository with the development dependency installed:
+
+~~~bash
+python -m pip install -r requirements-dev.txt
+python -m sfc_platform --help
+~~~
+
+## 1. Package an engine export
+
+Prepare three local JSON files:
+
+- project metadata: project_id, source_rom_sha256, source_language, target_language;
+- engine identity: name, version, repository, commit;
+- engine export: the structured response from SfclocEngineAdapter.export_translation_jobs(project).
+
+Then run:
+
+~~~bash
+python -m sfc_platform package-export \
+  --project-meta ./private/project-meta.json \
+  --engine-identity ./private/engine-identity.json \
+  --engine-export ./private/engine-export.json \
+  --output-dir ./translation-out
+~~~
+
+The command writes one versioned .job.json file per batch and a manifest.json containing each job ID, filename and output-file SHA-256. If the engine reports waiting, skipped, blocked or not_implemented, the command writes no job and returns a non-success exit status.
+
+The files contain source dialogue and glossary terms. Keep them in a private workspace and share only with the intended translator. Do not commit them to the public platform repository.
+
+## 2. Validate a returned result
+
+The translator must return the exact job ID, project ID, batch ID, batch content SHA-256, source ROM SHA-256 and result rows. After the pinned engine has checked the results with SfclocEngineAdapter.validate_translation_results(project, batch, results), save that engine response as JSON.
+
+Run:
+
+~~~bash
+python -m sfc_platform validate-result \
+  --job ./translation-out/<job-file>.job.json \
+  --result ./private/translator-result.json \
+  --engine-validation ./private/engine-validation.json \
+  --report ./private/validation-report.json
+~~~
+
+Exit codes:
+
+| Code | Meaning |
+|---|---|
+| 0 | The gateway and pinned engine both accepted the exact same translation map. |
+| 2 | Invalid input, schema mismatch, or translation validation failure. |
+| 3 | The engine has no exportable job yet or reports a non-ready state such as waiting/skipped/blocked/not_implemented. |
+
+The report is deterministic: problem codes are deduplicated and sorted. A failed report contains no accepted translation map. Encoded byte budgets and full project terminology/Taiwan usage remain downstream sfcloc build and terminology gates.
+
+## Schema compatibility
+
+The CLI currently supports translation envelope schema version 1 only. It rejects unknown versions rather than attempting to parse them as version 1. No automatic migration between different envelope versions is implemented yet.
