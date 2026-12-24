@@ -169,6 +169,60 @@ class ProjectCliTests(unittest.TestCase):
             self.assertEqual(blocked, 2)
             self.assertIn("requires done prerequisites: analyze", stderr.getvalue())
 
+    def test_invalidate_stage_cli_cascades_after_explicit_confirmation(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            private_root = root / "private-projects"
+            ProjectStore(private_root).register(MANIFEST)
+            ProjectStore(private_root).register_stage_catalog(
+                MANIFEST["game_id"],
+                {
+                    **STAGE_LIST,
+                    "stages": [
+                        {"id": "analyze", "requires": [], "description": "Analyze"},
+                        {"id": "extract", "requires": ["analyze"], "description": "Extract"},
+                    ],
+                },
+            )
+            store = ProjectStore(private_root)
+            for stage_id, stamp in (
+                ("analyze", "2026-12-24T03:00:00Z"),
+                ("extract", "2026-12-24T03:01:00Z"),
+            ):
+                store.transition(
+                    MANIFEST["game_id"], stage_id=stage_id, next_status="ready",
+                    engine_commit=ENGINE_COMMIT, occurred_at=stamp,
+                )
+                store.transition(
+                    MANIFEST["game_id"], stage_id=stage_id, next_status="running",
+                    engine_commit=ENGINE_COMMIT,
+                    input_hashes={"source_rom": ROM_SHA}, occurred_at=stamp,
+                )
+                store.transition(
+                    MANIFEST["game_id"], stage_id=stage_id, next_status="done",
+                    engine_commit=ENGINE_COMMIT,
+                    input_hashes={"source_rom": ROM_SHA}, occurred_at=stamp,
+                )
+
+            output = StringIO()
+            with redirect_stdout(output):
+                code = main([
+                    "invalidate-stage",
+                    "--private-root", str(private_root),
+                    "--game-id", MANIFEST["game_id"],
+                    "--stage-id", "analyze",
+                    "--reason", "upstream parser changed",
+                    "--confirm",
+                    "--occurred-at", "2026-12-24T03:02:00Z",
+                ])
+            self.assertEqual(code, 0, output.getvalue())
+            self.assertEqual(
+                ProjectStore(private_root).get_state(MANIFEST["game_id"])["stages"]["extract"]["status"],
+                "invalidated",
+            )
+            self.assertIn("analyze", output.getvalue())
+            self.assertIn("extract", output.getvalue())
+
     def test_transition_stage_cli_rejects_illegal_direct_completion(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
