@@ -14,6 +14,7 @@ from jsonschema import Draft202012Validator
 
 from .engine import SfclocEngineAdapter
 from .capture import CaptureIntakeError, ingest_capture
+from .acceptance import AcceptanceError, prepare_acceptance_report, review_acceptance_report
 from .compare import CaptureComparisonError, compare_capture_packages
 from .mesen2_diz import MesenCaptureError, capture_mesen2_diz
 from .snes9x_stable_retro import Snes9xCaptureError, capture_snes9x_stable_retro
@@ -177,6 +178,50 @@ def _compare_captures(args: argparse.Namespace) -> int:
         "report": str(args.report),
     }, ensure_ascii=False, sort_keys=True))
     return 0 if report["status"] == "done" else 3
+
+
+def _prepare_acceptance_report(args: argparse.Namespace) -> int:
+    comparison_path = Path(args.comparison_report).expanduser()
+    comparison = _read_json(comparison_path)
+    _validate_schema(comparison, "capture-comparison-report.schema.json")
+    report = prepare_acceptance_report(
+        comparison_report_path=comparison_path,
+        acceptance_id=args.acceptance_id,
+        output_path=args.output,
+    )
+    _validate_schema(report, "emulator-acceptance-report.schema.json")
+    print(json.dumps({
+        "status": report["status"],
+        "acceptance_id": report["acceptance_id"],
+        "game_id": report["game_id"],
+        "scene_id": report["scene_id"],
+        "comparison_sha256": report["comparison_sha256"],
+        "report": str(args.output),
+    }, ensure_ascii=False, sort_keys=True))
+    return 0 if report["status"] == "pending_review" else 3
+
+
+def _review_acceptance_report(args: argparse.Namespace) -> int:
+    report = review_acceptance_report(
+        acceptance_report_path=args.acceptance_report,
+        comparison_report_path=args.comparison_report,
+        reviewer=args.reviewer,
+        decision=args.decision,
+        screenshot_review=args.screenshot_review,
+        vram_review=args.vram_review,
+        text_legibility_review=args.text_legibility_review,
+        notes=args.note,
+        reviewed_at=args.reviewed_at,
+    )
+    _validate_schema(report, "emulator-acceptance-report.schema.json")
+    print(json.dumps({
+        "status": report["status"],
+        "acceptance_id": report["acceptance_id"],
+        "reviewer": report["human_review"]["reviewer"],
+        "reviewed_at": report["human_review"]["reviewed_at"],
+        "report": str(args.acceptance_report),
+    }, ensure_ascii=False, sort_keys=True))
+    return 0 if report["status"] == "accepted" else 3
 
 
 def _capture_snes9x_stable_retro(args: argparse.Namespace) -> int:
@@ -546,6 +591,30 @@ def build_parser() -> argparse.ArgumentParser:
     compare.add_argument("--diff-image", help="Optional private PNG output path; defaults beside --report.")
     compare.set_defaults(handler=_compare_captures)
 
+    acceptance_prepare = subparsers.add_parser(
+        "prepare-acceptance-report",
+        help="Create a pending or blocked human acceptance record from a technical comparison report.",
+    )
+    acceptance_prepare.add_argument("--comparison-report", required=True)
+    acceptance_prepare.add_argument("--acceptance-id", required=True)
+    acceptance_prepare.add_argument("--output", required=True)
+    acceptance_prepare.set_defaults(handler=_prepare_acceptance_report)
+
+    acceptance_review = subparsers.add_parser(
+        "review-acceptance-report",
+        help="Record the human screenshot, VRAM and Traditional Chinese text-legibility review.",
+    )
+    acceptance_review.add_argument("--acceptance-report", required=True)
+    acceptance_review.add_argument("--comparison-report", required=True)
+    acceptance_review.add_argument("--reviewer", required=True)
+    acceptance_review.add_argument("--decision", required=True, choices=["accepted", "rejected"])
+    acceptance_review.add_argument("--screenshot-review", required=True, choices=["passed", "failed"])
+    acceptance_review.add_argument("--vram-review", required=True, choices=["passed", "failed"])
+    acceptance_review.add_argument("--text-legibility-review", required=True, choices=["passed", "failed"])
+    acceptance_review.add_argument("--note", action="append", default=[], help="Repeat for review notes.")
+    acceptance_review.add_argument("--reviewed-at", help="Optional ISO-8601 timestamp with timezone.")
+    acceptance_review.set_defaults(handler=_review_acceptance_report)
+
     snes9x_capture = subparsers.add_parser(
         "capture-snes9x-stable-retro",
         help="Start a fresh local Snes9x libretro session and capture its framebuffer.",
@@ -706,7 +775,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         return int(args.handler(args))
-    except (CliInputError, TranslationGatewayError, ProjectStoreError, EvidenceStoreError, CaptureIntakeError, MesenCaptureError, Snes9xCaptureError, CaptureComparisonError, StageCatalogError, OSError, ValueError, TypeError) as exc:
+    except (CliInputError, TranslationGatewayError, ProjectStoreError, EvidenceStoreError, CaptureIntakeError, AcceptanceError, MesenCaptureError, Snes9xCaptureError, CaptureComparisonError, StageCatalogError, OSError, ValueError, TypeError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 
