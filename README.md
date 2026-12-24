@@ -40,9 +40,9 @@ The public CI repository is the candidate source for the reusable NextGen `sfclo
 
 ## Current implementation boundary
 
-The repository now contains a working CLI/control layer for private project registration, pinned engine stage catalogs, prerequisite-gated single-stage execution, reviewed evidence records, explicit retry/invalidation history, translation-job packaging and result validation, and local emulator-capture artifact intake.
+The repository now contains a working CLI/control layer for private project registration, pinned engine stage catalogs, prerequisite-gated single-stage execution, reviewed evidence records, explicit retry/invalidation history, translation-job packaging and result validation, local Mesen2-Diz and Stable-Retro/Snes9x capture runners, and private emulator-capture artifact intake.
 
-It does not yet provide native desktop control of Mesen 2 or Snes9x, model-provider invocation, or a background agent scheduler. The capture intake verifies local files and provenance metadata after a trusted local runner has produced them; it does not launch an emulator or replay a route.
+It now includes two local emulator capture runners: Mesen2-Diz IPC snapshots (screenshot, full VRAM and CPU/PPU state, with opt-in controller route replay) and Stable-Retro/Snes9x framebuffer captures (with core provenance and opt-in route replay). The Snes9x runner does not yet expose raw VRAM/PPU memory. These are local tools, not GitHub-hosted desktop control; CI uses synthetic fixtures and does not prove real-game acceptance. Model-provider invocation and a background agent scheduler are still not implemented.
 
 The reusable `sfcloc` engine can create and validate translation batches and perform several analysis, build, QA, and BPS tasks. It does not itself call an AI model. Text-location automation and compression detection remain incomplete; some font/code-hook modes require game-specific implementation and emulator evidence.
 
