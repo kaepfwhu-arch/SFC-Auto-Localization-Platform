@@ -123,3 +123,23 @@ python -m sfc_platform execute-stage \
 The ROM filename, size, CRC32, SHA-256 and mapper are checked against the manifest. The supplied workspace path must exactly match the registered manifest path. The original source ROM is never used as the build output; the adapter executes the engine stage in that private workspace and verifies that the source SHA-256 is unchanged.
 
 Run one stage per command. Only stages whose declared prerequisites are all done can start. A stage returning waiting, skipped, blocked or not_implemented is recorded with that exact status and exits with code 3; a completed stage exits 0; invalid input or failed stage exits 2. A done stage cannot be silently rerun.
+## Attach confirmed evidence to stage provenance
+
+Use `--evidence-id` to attach one or more existing evidence records to an executed stage. Every attached record must belong to the same project, match the registered source ROM SHA-256, and have been explicitly reviewed as `confirmed`. Candidate, hypothesis, rejected, missing, or stale-ROM evidence is rejected.
+
+~~~bash
+python -m sfc_platform execute-stage \
+  --private-root "$HOME/sfc-localization-private/projects" \
+  --game-id synthetic-fixture \
+  --engine-root .engine/sfc-localization-harness-ci \
+  --game-dir ./private/games/synthetic-fixture \
+  --rom-path ./private/roms/synthetic-only.sfc \
+  --workspace ./private/workspaces/synthetic-fixture \
+  --stage-id analyze \
+  --evidence-id capture-scene-001 \
+  --evidence-id vram-dump-001
+~~~
+
+The exact IDs are persisted in that stage's `evidence_ids` field and included in the execution summary. `transition-stage --evidence-id ...` applies the same reference checks. The `emulator` stage has an additional completion gate: it cannot be marked `done` without at least one confirmed evidence record containing a non-empty `artifact_hashes` map.
+
+Evidence artifact files (screenshots, VRAM/PPU dumps, input-route captures) remain in the private project area or another private artifact store. Store only their SHA-256 values and metadata in evidence records; this CLI does not capture emulator output, copy artifact binaries, or prove that a referenced file still exists. A reviewer must inspect the actual artifact before confirming the evidence.
