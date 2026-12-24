@@ -116,12 +116,79 @@ def _changed_ranges(left: bytes, right: bytes, *, max_ranges: int = 64) -> tuple
     return changed, ranges, truncated
 
 
+def _compare_screenshot_pixels(
+    baseline_path: Path,
+    candidate_path: Path,
+    *,
+    diff_image_path: str | Path | None = None,
+) -> dict[str, Any]:
+    try:
+        from PIL import Image, ImageChops, ImageStat
+    except ImportError as exc:
+        raise CaptureComparisonError(
+            "pixel-level screenshot comparison requires Pillow; install requirements-dev.txt"
+        ) from exc
+
+    try:
+        with Image.open(baseline_path) as image:
+            baseline_image = image.convert("RGB")
+        with Image.open(candidate_path) as image:
+            candidate_image = image.convert("RGB")
+    except OSError as exc:
+        raise CaptureComparisonError(f"cannot decode screenshot PNG: {exc}") from exc
+
+    if baseline_image.size != candidate_image.size:
+        raise CaptureComparisonError(
+            "screenshot dimensions differ: "
+            f"baseline={baseline_image.size}, candidate={candidate_image.size}"
+        )
+
+    difference = ImageChops.difference(baseline_image, candidate_image)
+    width, height = baseline_image.size
+    changed_pixels = sum(
+        1 for pixel in difference.getdata() if pixel != (0, 0, 0)
+    )
+    total_pixels = width * height
+    mean_channels = ImageStat.Stat(difference).mean
+    max_channel_difference = max(high for _low, high in difference.getextrema())
+
+    result: dict[str, Any] = {
+        "width": width,
+        "height": height,
+        "total_pixels": total_pixels,
+        "differing_pixels": changed_pixels,
+        "differing_pixel_ratio": changed_pixels / total_pixels,
+        "mean_absolute_channel_difference": sum(mean_channels) / 3,
+        "max_absolute_channel_difference": int(max_channel_difference),
+        "pixel_equal": changed_pixels == 0,
+    }
+
+    if diff_image_path is not None:
+        output = Path(diff_image_path).expanduser()
+        if output.is_symlink():
+            raise CaptureComparisonError("screenshot diff output must not be a symbolic link")
+        output.parent.mkdir(parents=True, exist_ok=True)
+        resolved_parent = output.parent.resolve(strict=True)
+        resolved_output = resolved_parent / output.name
+        if resolved_output in {baseline_path.resolve(), candidate_path.resolve()}:
+            raise CaptureComparisonError("screenshot diff output cannot overwrite an input screenshot")
+        difference.save(resolved_output, format="PNG")
+        result["diff_image"] = {
+            "file_name": resolved_output.name,
+            "sha256": _sha256_file(resolved_output, label="screenshot diff"),
+            "size_bytes": resolved_output.stat().st_size,
+        }
+
+    return result
+
+
 def compare_capture_packages(
     *,
     baseline_manifest_path: str | Path,
     baseline_artifact_root: str | Path,
     candidate_manifest_path: str | Path,
     candidate_artifact_root: str | Path,
+    diff_image_path: str | Path | None = None,
 ) -> dict[str, Any]:
     """Compare exact artifacts only after proving the capture conditions match."""
     try:
@@ -157,7 +224,12 @@ def compare_capture_packages(
         "baseline_size_bytes": baseline_screen["size_bytes"],
         "candidate_size_bytes": candidate_screen["size_bytes"],
         "file_bytes_equal": baseline_screen["sha256"] == candidate_screen["sha256"],
-        "comparison_scope": "file_sha256_only",
+        "comparison_scope": "pixel_and_file_sha256",
+        "pixel_comparison": _compare_screenshot_pixels(
+            baseline_screen["path"],
+            candidate_screen["path"],
+            diff_image_path=diff_image_path,
+        ),
     }
 
     baseline_vram = _single_artifact(baseline_files, "vram_dump")
