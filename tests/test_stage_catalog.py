@@ -15,6 +15,7 @@ from sfc_platform.stages import (
     validate_catalog_schema,
 )
 from sfc_platform.state import ProjectStore, ProjectStoreError
+from sfc_platform.evidence import EvidenceStore
 
 
 ENGINE_COMMIT = "5c212c2f27583024f18d13d679ee508bfc158010"
@@ -123,6 +124,89 @@ class StageCatalogTests(unittest.TestCase):
         ready, missing = dependencies_ready(catalog, state, "extract")
         self.assertFalse(ready)
         self.assertEqual(missing, ["analyze"])
+
+    def test_emulator_stage_completion_requires_confirmed_hashed_artifact_evidence(self):
+        manifest = {
+            "schema_version": 1,
+            "game_id": PROJECT["game_id"],
+            "title": "Stage Fixture",
+            "source_language": "ja-JP",
+            "target_language": "zh-Hant-TW",
+            "rom": {
+                "file_name": "synthetic.sfc",
+                "size_bytes": 65536,
+                "crc32": "00000000",
+                "sha256": "a" * 64,
+                "mapper": "LoROM",
+            },
+            "engine": {
+                "repository": ENGINE["repository"],
+                "commit": ENGINE_COMMIT,
+                "engine_name": "sfcloc",
+            },
+            "workspace": "./private-workspace/stage-fixture",
+        }
+        catalog_response = response([
+            {"id": "emulator", "requires": [], "description": "Runtime acceptance"}
+        ])
+        with tempfile.TemporaryDirectory() as temp:
+            private_root = Path(temp) / "private"
+            store = ProjectStore(private_root)
+            store.register(manifest)
+            store.register_stage_catalog(PROJECT["game_id"], catalog_response)
+            store.transition(
+                PROJECT["game_id"], stage_id="emulator", next_status="ready",
+                engine_commit=ENGINE_COMMIT,
+            )
+            store.transition(
+                PROJECT["game_id"], stage_id="emulator", next_status="running",
+                engine_commit=ENGINE_COMMIT,
+                input_hashes={"source_rom": "a" * 64},
+            )
+            with self.assertRaisesRegex(ProjectStoreError, "at least one confirmed artifact"):
+                store.transition(
+                    PROJECT["game_id"], stage_id="emulator", next_status="done",
+                    engine_commit=ENGINE_COMMIT,
+                    input_hashes={"source_rom": "a" * 64},
+                )
+
+            evidence_store = EvidenceStore(private_root, PROJECT["game_id"])
+            evidence_store.add({
+                "schema_version": 1,
+                "evidence_id": "synthetic-emulator-capture",
+                "game_id": PROJECT["game_id"],
+                "source_rom_sha256": "a" * 64,
+                "status": "candidate",
+                "claim": "Synthetic emulator capture metadata for contract testing.",
+                "method": "synthetic test fixture",
+                "tool": {"name": "synthetic-emulator", "version": "1.0"},
+                "created_at": "2026-12-24T06:00:00Z",
+                "artifact_hashes": {"synthetic-capture.png": "b" * 64},
+            })
+            with self.assertRaisesRegex(ProjectStoreError, "must be confirmed"):
+                store.transition(
+                    PROJECT["game_id"], stage_id="emulator", next_status="done",
+                    engine_commit=ENGINE_COMMIT,
+                    input_hashes={"source_rom": "a" * 64},
+                    evidence_ids=["synthetic-emulator-capture"],
+                )
+
+            evidence_store.review(
+                "synthetic-emulator-capture",
+                status="confirmed",
+                reviewed_by="synthetic-reviewer",
+                reviewed_at="2026-12-24T06:01:00Z",
+            )
+            completed = store.transition(
+                PROJECT["game_id"], stage_id="emulator", next_status="done",
+                engine_commit=ENGINE_COMMIT,
+                input_hashes={"source_rom": "a" * 64},
+                evidence_ids=["synthetic-emulator-capture"],
+            )
+            self.assertEqual(
+                completed["stages"]["emulator"]["evidence_ids"],
+                ["synthetic-emulator-capture"],
+            )
 
     def test_project_store_pins_catalog_and_detects_tampering(self):
         manifest = {
