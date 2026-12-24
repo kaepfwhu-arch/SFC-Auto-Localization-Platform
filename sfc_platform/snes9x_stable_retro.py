@@ -1,8 +1,9 @@
 """Local Stable-Retro/Snes9x capture runner.
 
 This adapter starts a fresh local Snes9x libretro session, replays a declared
-controller route, and captures the final framebuffer plus core/runtime metadata.
-It does not yet expose raw Snes9x VRAM/PPU memory through a generic API.
+controller route, and captures the final framebuffer, live 64 KiB VRAM when the
+core exports the standard libretro memory API, plus core/runtime metadata.
+It does not currently capture PPU registers/state.
 """
 from __future__ import annotations
 
