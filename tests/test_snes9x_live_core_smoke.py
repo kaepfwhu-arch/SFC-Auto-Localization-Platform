@@ -47,6 +47,15 @@ def build_synthetic_snes_rom(path: Path) -> None:
         "8D2221"      # STA $2122
         "A900"        # LDA #$00
         "8D2221"      # STA $2122
+        "A980"        # LDA #$80 (increment VRAM address after high-byte writes)
+        "8D1521"      # STA $2115
+        "A900"        # LDA #$00 (VRAM word address 0)
+        "8D1621"      # STA $2116
+        "8D1721"      # STA $2117
+        "A955"        # LDA #$55 (known VRAM low byte)
+        "8D1821"      # STA $2118
+        "A9AA"        # LDA #$AA (known VRAM high byte)
+        "8D1921"      # STA $2119
         "A90F"        # LDA #$0F
         "8D0021"      # STA $2100
         "80FE"        # BRA -2
@@ -96,6 +105,12 @@ class StableRetroLiveCoreVramSmokeTests(unittest.TestCase):
                 reader = LibretroVideoRamReader(core_path)
                 vram = reader.video_ram()
                 self.assertEqual(len(vram), 65536)
+                self.assertNotEqual(
+                    vram[:4],
+                    bytes(4),
+                    "The synthetic SNES program wrote known values to VRAM; "
+                    "the live memory API must return the changed bytes.",
+                )
 
                 report = {
                     "status": "passed",
@@ -108,6 +123,7 @@ class StableRetroLiveCoreVramSmokeTests(unittest.TestCase):
                     "framebuffer_shape": list(frame.shape),
                     "frames_advanced": 120,
                     "vram_size_bytes": len(vram),
+                    "vram_prefix_hex": vram[:8].hex(),
                     "vram_sha256": hashlib.sha256(vram).hexdigest(),
                     "memory_id": LibretroVideoRamReader.RETRO_MEMORY_VIDEO_RAM,
                 }
