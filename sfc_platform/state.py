@@ -1,0 +1,307 @@
+"""Local project registry and explicit stage-state transition rules.
+
+This module stores manifests and state metadata only. It never copies, opens or
+writes ROM bytes. Use a private directory outside the public Git repository.
+"""
+from __future__ import annotations
+
+import copy
+import json
+import os
+import re
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from jsonschema import Draft202012Validator, FormatChecker
+
+
+ROOT = Path(__file__).resolve().parents[1]
+PROJECT_SCHEMA = ROOT / "schemas" / "project.schema.json"
+STATE_SCHEMA = ROOT / "schemas" / "stage-state.schema.json"
+
+_HASH_RE = re.compile(r"^[0-9a-f]{64}$")
+_COMMIT_RE = re.compile(r"^[0-9a-f]{40}$")
+_STAGE_ID_RE = re.compile(r"^[a-z][a-z0-9_]{0,62}$")
+
+_ALLOWED_TRANSITIONS: dict[str, frozenset[str]] = {
+    "pending": frozenset({"ready", "blocked", "skipped", "not_implemented"}),
+    "ready": frozenset({"running", "blocked", "skipped", "not_implemented"}),
+    "running": frozenset({"done", "failed", "blocked", "waiting", "skipped", "not_implemented"}),
+    "waiting": frozenset({"ready", "blocked", "skipped"}),
+    "blocked": frozenset({"ready", "skipped", "not_implemented"}),
+    "failed": frozenset({"ready"}),
+    "skipped": frozenset({"ready", "not_implemented"}),
+    "not_implemented": frozenset({"ready"}),
+    "done": frozenset(),
+}
+
+
+class ProjectStoreError(ValueError):
+    """Raised when a project manifest or stage-state operation is unsafe."""
+
+
+def _load_schema(path: Path) -> dict[str, Any]:
+    try:
+        schema = json.loads(path.read_text(encoding="utf-8"))
+        Draft202012Validator.check_schema(schema)
+        return schema
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ProjectStoreError(f"cannot load schema {path.name}: {exc}") from exc
+
+
+def _validate(value: Any, schema: dict[str, Any], label: str) -> None:
+    errors = sorted(
+        Draft202012Validator(schema, format_checker=FormatChecker()).iter_errors(value),
+        key=lambda error: (
+            list(map(str, error.absolute_path)),
+            error.message,
+        ),
+    )
+    if errors:
+        first = errors[0]
+        location = "/".join(str(part) for part in first.absolute_path) or "<root>"
+        raise ProjectStoreError(f"{label} invalid at {location}: {first.message}")
+
+
+def _timestamp(value: str | None = None) -> str:
+    result = value or datetime.now(timezone.utc).isoformat(timespec="seconds")
+    if not isinstance(result, str):
+        raise ProjectStoreError("timestamp must be an ISO-8601 string")
+    try:
+        parsed = datetime.fromisoformat(result.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise ProjectStoreError(f"invalid ISO-8601 timestamp: {result}") from exc
+    if parsed.tzinfo is None:
+        raise ProjectStoreError("timestamp must include a timezone")
+    return result
+
+
+def _hash_map(value: dict[str, str] | None, label: str) -> dict[str, str]:
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise ProjectStoreError(f"{label} must be an object mapping paths to SHA-256")
+    result: dict[str, str] = {}
+    for key, digest in value.items():
+        if not isinstance(key, str) or not key:
+            raise ProjectStoreError(f"{label} contains an empty/non-string path")
+        if not isinstance(digest, str) or not _HASH_RE.fullmatch(digest):
+            raise ProjectStoreError(f"{label}[{key!r}] is not a lowercase SHA-256")
+        result[key] = digest
+    return dict(sorted(result.items()))
+
+
+def new_project_state(manifest: dict[str, Any], *, updated_at: str | None = None) -> dict[str, Any]:
+    """Create an empty stage-state document tied to one exact source ROM."""
+    _validate(manifest, _load_schema(PROJECT_SCHEMA), "project manifest")
+    digest = manifest["rom"]["sha256"].lower()
+    state = {
+        "schema_version": 1,
+        "game_id": manifest["game_id"],
+        "source_rom_sha256": digest,
+        "stages": {},
+        "updated_at": _timestamp(updated_at),
+    }
+    _validate(state, _load_schema(STATE_SCHEMA), "stage state")
+    return state
+
+
+def transition_stage(
+    state: dict[str, Any],
+    *,
+    stage_id: str,
+    next_status: str,
+    engine_commit: str,
+    input_hashes: dict[str, str] | None = None,
+    output_hashes: dict[str, str] | None = None,
+    notes: list[str] | None = None,
+    evidence_ids: list[str] | None = None,
+    command: str | None = None,
+    occurred_at: str | None = None,
+) -> dict[str, Any]:
+    """Return a validated new state after one permitted status transition.
+
+    A completed stage is immutable in this first version. Re-running it requires
+    a future explicit invalidation/attempt-history operation, not a silent reset.
+    """
+    _validate(state, _load_schema(STATE_SCHEMA), "current stage state")
+    if not isinstance(stage_id, str) or not _STAGE_ID_RE.fullmatch(stage_id):
+        raise ProjectStoreError(f"invalid stage ID: {stage_id!r}")
+    if next_status not in _ALLOWED_TRANSITIONS:
+        raise ProjectStoreError(f"unknown stage status: {next_status!r}")
+    if not isinstance(engine_commit, str) or not _COMMIT_RE.fullmatch(engine_commit):
+        raise ProjectStoreError("engine_commit must be a 40-character lowercase SHA")
+
+    current_record = state["stages"].get(stage_id)
+    current_status = current_record["status"] if current_record else "pending"
+    allowed = _ALLOWED_TRANSITIONS[current_status]
+    if next_status not in allowed:
+        choices = ", ".join(sorted(allowed)) or "none (completed stage is immutable)"
+        raise ProjectStoreError(
+            f"illegal transition for {stage_id}: {current_status} -> {next_status}; allowed: {choices}"
+        )
+
+    old_source_hash = state["source_rom_sha256"]
+    if input_hashes is None and current_record:
+        input_hashes = current_record.get("input_hashes", {})
+    normalized_inputs = _hash_map(input_hashes, "input_hashes")
+    normalized_outputs = _hash_map(output_hashes, "output_hashes")
+
+    if normalized_inputs.get("source_rom") not in (None, old_source_hash):
+        raise ProjectStoreError("stage input source_rom hash differs from registered project ROM")
+    if next_status in {"running", "done"} and normalized_inputs.get("source_rom") != old_source_hash:
+        raise ProjectStoreError(f"{next_status} stage must record the registered source_rom SHA-256")
+
+    if notes is None:
+        notes = []
+    if not isinstance(notes, list) or any(not isinstance(item, str) for item in notes):
+        raise ProjectStoreError("notes must be an array of strings")
+    if evidence_ids is None:
+        evidence_ids = current_record.get("evidence_ids", []) if current_record else []
+    if (
+        not isinstance(evidence_ids, list)
+        or any(not isinstance(item, str) or not item for item in evidence_ids)
+        or len(set(evidence_ids)) != len(evidence_ids)
+    ):
+        raise ProjectStoreError("evidence_ids must be unique, non-empty strings")
+
+    at = _timestamp(occurred_at)
+    if next_status == "running":
+        started_at = at
+        completed_at = None
+    elif next_status == "ready":
+        started_at = None
+        completed_at = None
+    else:
+        started_at = current_record.get("started_at") if current_record else None
+        completed_at = at
+
+    record = {
+        "status": next_status,
+        "engine_commit": engine_commit,
+        "started_at": started_at,
+        "completed_at": completed_at,
+        "command": command or (current_record.get("command", "") if current_record else ""),
+        "input_hashes": normalized_inputs,
+        "output_hashes": normalized_outputs,
+        "evidence_ids": list(evidence_ids),
+        "notes": list(notes),
+    }
+    result = copy.deepcopy(state)
+    result["stages"][stage_id] = record
+    result["updated_at"] = at
+    _validate(result, _load_schema(STATE_SCHEMA), "updated stage state")
+    return result
+
+
+class ProjectStore:
+    """Persist project manifests and state JSON under a private local directory."""
+
+    def __init__(self, private_root: str | Path):
+        self.root = Path(private_root).expanduser().resolve()
+
+    def _project_dir(self, game_id: str) -> Path:
+        if not isinstance(game_id, str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]{1,62}", game_id):
+            raise ProjectStoreError(f"invalid game_id: {game_id!r}")
+        candidate = (self.root / game_id).resolve()
+        if candidate.parent != self.root:
+            raise ProjectStoreError("project directory escapes the configured private root")
+        return candidate
+
+    @staticmethod
+    def _atomic_write(path: Path, value: Any) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_name(path.name + ".tmp")
+        try:
+            temporary.write_text(
+                json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+                encoding="utf-8",
+            )
+            os.replace(temporary, path)
+        except OSError as exc:
+            raise ProjectStoreError(f"cannot persist {path.name}: {exc}") from exc
+        finally:
+            try:
+                temporary.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+    @staticmethod
+    def _read(path: Path) -> Any:
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except OSError as exc:
+            raise ProjectStoreError(f"cannot read {path.name}: {exc}") from exc
+        except json.JSONDecodeError as exc:
+            raise ProjectStoreError(f"invalid JSON in {path.name}: {exc}") from exc
+
+    def register(self, manifest: dict[str, Any]) -> dict[str, Any]:
+        """Register metadata only; never read or copy the ROM itself."""
+        normalized = copy.deepcopy(manifest)
+        _validate(normalized, _load_schema(PROJECT_SCHEMA), "project manifest")
+        normalized["rom"]["sha256"] = normalized["rom"]["sha256"].lower()
+        normalized["engine"]["commit"] = normalized["engine"]["commit"].lower()
+        directory = self._project_dir(normalized["game_id"])
+        project_path = directory / "project.json"
+        state_path = directory / "state.json"
+
+        if project_path.exists():
+            existing = self._read(project_path)
+            if existing != normalized:
+                raise ProjectStoreError(
+                    "project_id is already registered with different metadata; use a new game_id or explicit migration"
+                )
+            if not state_path.exists():
+                self._atomic_write(state_path, new_project_state(normalized))
+            return existing
+
+        state = new_project_state(normalized)
+        self._atomic_write(project_path, normalized)
+        self._atomic_write(state_path, state)
+        return normalized
+
+    def get_project(self, game_id: str) -> dict[str, Any]:
+        path = self._project_dir(game_id) / "project.json"
+        project = self._read(path)
+        _validate(project, _load_schema(PROJECT_SCHEMA), "stored project manifest")
+        return project
+
+    def get_state(self, game_id: str) -> dict[str, Any]:
+        path = self._project_dir(game_id) / "state.json"
+        state = self._read(path)
+        _validate(state, _load_schema(STATE_SCHEMA), "stored stage state")
+        return state
+
+    def transition(
+        self,
+        game_id: str,
+        *,
+        stage_id: str,
+        next_status: str,
+        engine_commit: str,
+        input_hashes: dict[str, str] | None = None,
+        output_hashes: dict[str, str] | None = None,
+        notes: list[str] | None = None,
+        evidence_ids: list[str] | None = None,
+        command: str | None = None,
+        occurred_at: str | None = None,
+    ) -> dict[str, Any]:
+        project = self.get_project(game_id)
+        if engine_commit != project["engine"]["commit"]:
+            raise ProjectStoreError("stage engine_commit differs from the project-pinned engine commit")
+        state = self.get_state(game_id)
+        updated = transition_stage(
+            state,
+            stage_id=stage_id,
+            next_status=next_status,
+            engine_commit=engine_commit,
+            input_hashes=input_hashes,
+            output_hashes=output_hashes,
+            notes=notes,
+            evidence_ids=evidence_ids,
+            command=command,
+            occurred_at=occurred_at,
+        )
+        self._atomic_write(self._project_dir(game_id) / "state.json", updated)
+        return updated
