@@ -63,6 +63,7 @@ Acceptance: a synthetic job round-trips through export, translation fixture and 
 - [x] Add local Mesen2-Diz IPC capture for screenshot, full VRAM, CPU/PPU/BG/DMA and timing state, with opt-in controller route replay.
 - [x] Add a Stable-Retro/Snes9x local runner for fresh-core framebuffer capture, route replay and core provenance.
 - [x] Read the 64 KiB `RETRO_MEMORY_VIDEO_RAM` block from the active Snes9x core when the standard libretro exports are available; report unavailable otherwise.
+- [x] Compare baseline/candidate capture provenance, screenshot file hashes and full 64 KiB VRAM byte ranges; return partial when VRAM is missing.
 - [ ] Keep automatic text location and compression detection marked incomplete until validated.
 
 Acceptance: candidate findings cannot silently become confirmed; stage evidence references must resolve to reviewed records bound to the exact source ROM hash; capture intake verifies the exact tested-ROM hash and every private artifact hash; emulator completion requires reviewed capture evidence. Raw screenshot and dump files remain private.
@@ -84,7 +85,8 @@ Acceptance: a synthetic target passes all static gates and produces a reproducib
 - [x] Implement local Mesen2-Diz and Stable-Retro/Snes9x capture runners with opt-in route replay.
 - [x] Add a Stable-Retro Snes9x live VRAM memory bridge with exact-size checking and an explicit unavailable fallback.
 - [ ] Add Snes9x PPU-register capture and automated raw framebuffer/VRAM comparisons.
-- [ ] Compare baseline and candidate only when both use the same route and compatible settings.
+- [x] Compare baseline and candidate only when project/source-ROM provenance, scene, emulator/core identity and exact input route match.
+- [ ] Record complete emulator-settings fingerprints and add pixel-level screenshot diff images.
 - [ ] Separate automated pixel/VRAM checks from human legibility review.
 - [ ] Generate acceptance report and release manifest.
 
@@ -101,4 +103,4 @@ Acceptance: every task is auditable, resumable, cancellable and cannot approve o
 
 ## Immediate next task
 
-Add Snes9x PPU-register/runtime-state capture, then build baseline/candidate comparison reports that require matching routes and compatible emulator/core settings. Validate the local runners against a real game only in its private workspace, with human review of every capture. Keep provider integration behind explicit user-selected configuration. The platform remains an orchestration layer; it must not claim direct AI model execution without an explicitly configured provider.
+Add Snes9x PPU-register/runtime-state capture and emulator-settings fingerprints, then add pixel-level screenshot diff images and full automated acceptance reports. Validate the local runners against a real game only in its private workspace, with human review of every capture. Keep provider integration behind explicit user-selected configuration. The platform remains an orchestration layer; it must not claim direct AI model execution without an explicitly configured provider.
