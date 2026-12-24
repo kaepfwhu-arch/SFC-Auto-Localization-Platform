@@ -143,3 +143,19 @@ python -m sfc_platform execute-stage \
 The exact IDs are persisted in that stage's `evidence_ids` field and included in the execution summary. `transition-stage --evidence-id ...` applies the same reference checks. The `emulator` stage has an additional completion gate: it cannot be marked `done` without at least one confirmed evidence record containing a non-empty `artifact_hashes` map.
 
 Evidence artifact files (screenshots, VRAM/PPU dumps, input-route captures) remain in the private project area or another private artifact store. Store only their SHA-256 values and metadata in evidence records; this CLI does not capture emulator output, copy artifact binaries, or prove that a referenced file still exists. A reviewer must inspect the actual artifact before confirming the evidence.
+## Retry history and upstream invalidation
+
+Each stage run that leaves `running` writes a numbered attempt snapshot with its result status, timestamps, engine commit, input/output hashes, evidence IDs and notes. A retry is explicit: move a failed/waiting/skipped stage back to `ready`, then execute it again. Prior attempts remain in the stage record.
+
+A completed stage remains immutable. When an upstream result becomes invalid, use the dedicated command below rather than editing state JSON or resetting stages individually:
+
+~~~bash
+python -m sfc_platform invalidate-stage \
+  --private-root "$HOME/sfc-localization-private/projects" \
+  --game-id synthetic-fixture \
+  --stage-id analyze \
+  --reason "text pointer analysis method changed" \
+  --confirm
+~~~
+
+The command requires an explicit `--confirm` and a non-empty reason. It marks the selected stage and every already-recorded downstream dependent as `invalidated`, preserves their previous attempts and appends an invalidation event. Unstarted `pending` stages remain pending. A dependent stage cannot return to `ready` until all of its prerequisites are `done` again. `invalidated` cannot be assigned through the ordinary `transition-stage` command.
