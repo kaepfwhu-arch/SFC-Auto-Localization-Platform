@@ -15,6 +15,7 @@ from jsonschema import Draft202012Validator
 from .engine import SfclocEngineAdapter
 from .capture import CaptureIntakeError, ingest_capture
 from .mesen2_diz import MesenCaptureError, capture_mesen2_diz
+from .snes9x_stable_retro import Snes9xCaptureError, capture_snes9x_stable_retro
 from .evidence import EvidenceStore, EvidenceStoreError
 from .stages import StageCatalogError, normalize_stage_catalog
 from .state import ProjectStore, ProjectStoreError
@@ -142,6 +143,38 @@ def _validate_result(args: argparse.Namespace) -> int:
         "report": str(args.report),
     }, ensure_ascii=False, sort_keys=True))
     return 0 if report["status"] == "done" else 2
+
+
+def _capture_snes9x_stable_retro(args: argparse.Namespace) -> int:
+    route = _read_json(args.route_json) if args.route_json else None
+    captured = capture_snes9x_stable_retro(
+        tested_rom_path=args.tested_rom,
+        source_rom_sha256=args.source_rom_sha256,
+        game_id=args.game_id,
+        capture_id=args.capture_id,
+        scene_id=args.scene_id,
+        artifact_root=args.artifact_root,
+        route=route,
+        allow_controller_input=args.allow_controller_input,
+    )
+    record = ingest_capture(
+        private_root=args.private_root,
+        game_id=args.game_id,
+        manifest_path=captured["manifest_path"],
+        artifact_root=captured["artifact_root"],
+        tested_rom_path=args.tested_rom,
+    )
+    print(json.dumps({
+        "status": "candidate",
+        "evidence_id": record["evidence_id"],
+        "game_id": record["game_id"],
+        "tested_rom_sha256": captured["tested_rom_sha256"],
+        "frames_stepped": captured["frames_stepped"],
+        "artifact_count": len(captured["artifacts"]),
+        "artifact_hashes": record["artifact_hashes"],
+        "vram_capture": "not_available_from_this_adapter",
+    }, ensure_ascii=False, sort_keys=True))
+    return 0
 
 
 def _capture_mesen2_diz(args: argparse.Namespace) -> int:
@@ -465,6 +498,21 @@ def build_parser() -> argparse.ArgumentParser:
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
+    snes9x_capture = subparsers.add_parser(
+        "capture-snes9x-stable-retro",
+        help="Start a fresh local Snes9x libretro session and capture its framebuffer.",
+    )
+    snes9x_capture.add_argument("--private-root", required=True)
+    snes9x_capture.add_argument("--game-id", required=True)
+    snes9x_capture.add_argument("--tested-rom", required=True)
+    snes9x_capture.add_argument("--source-rom-sha256", required=True)
+    snes9x_capture.add_argument("--capture-id", required=True)
+    snes9x_capture.add_argument("--scene-id", required=True)
+    snes9x_capture.add_argument("--artifact-root", required=True)
+    snes9x_capture.add_argument("--route-json", help="Optional {route_id, events} JSON for deterministic controller replay.")
+    snes9x_capture.add_argument("--allow-controller-input", action="store_true", help="Explicitly allow route replay.")
+    snes9x_capture.set_defaults(handler=_capture_snes9x_stable_retro)
+
     mesen_capture = subparsers.add_parser(
         "capture-mesen2-diz",
         help="Capture the currently loaded Mesen2-Diz ROM, screenshot, VRAM and CPU/PPU state.",
@@ -608,7 +656,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         return int(args.handler(args))
-    except (CliInputError, TranslationGatewayError, ProjectStoreError, EvidenceStoreError, CaptureIntakeError, MesenCaptureError, StageCatalogError, OSError, ValueError, TypeError) as exc:
+    except (CliInputError, TranslationGatewayError, ProjectStoreError, EvidenceStoreError, CaptureIntakeError, MesenCaptureError, Snes9xCaptureError, StageCatalogError, OSError, ValueError, TypeError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 
