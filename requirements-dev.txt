@@ -1,1 +1,2 @@
 jsonschema>=4.22,<5
+Pillow>=11,<13
