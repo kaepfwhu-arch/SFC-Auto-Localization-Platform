@@ -11,10 +11,24 @@ import re
 from typing import Any
 
 _CONTROL_TOKEN = re.compile(r"<[^<>\n]+>")
+TRANSLATION_SCHEMA_VERSION = 1
+SUPPORTED_TRANSLATION_SCHEMA_VERSIONS = frozenset({TRANSLATION_SCHEMA_VERSION})
 
 
 class TranslationGatewayError(ValueError):
     """Raised when a translation job cannot be represented safely."""
+
+
+def require_supported_schema_version(value: Any, *, document: str) -> int:
+    """Reject unknown envelope versions rather than guessing their meaning."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise TranslationGatewayError(f"{document} schema_version must be an integer")
+    if value not in SUPPORTED_TRANSLATION_SCHEMA_VERSIONS:
+        supported = ", ".join(str(v) for v in sorted(SUPPORTED_TRANSLATION_SCHEMA_VERSIONS))
+        raise TranslationGatewayError(
+            f"unsupported {document} schema_version {value}; supported: {supported}"
+        )
+    return value
 
 
 def build_translation_job(
@@ -95,7 +109,7 @@ def build_translation_job(
     ).encode("utf-8")
     batch_sha256 = hashlib.sha256(canonical_batch).hexdigest()
     return {
-        "schema_version": 1,
+        "schema_version": TRANSLATION_SCHEMA_VERSION,
         "job_id": f"{project_id}:{batch_id}:{digest[:12]}:{batch_sha256[:12]}",
         "batch_sha256": batch_sha256,
         "project": {
@@ -162,10 +176,11 @@ def build_translation_result(
     results: list[dict[str, Any]],
 ) -> dict[str, Any]:
     """Create a result envelope that is tied to one exact job and source ROM."""
+    require_supported_schema_version(job.get("schema_version"), document="job")
     project = job["project"]
     batch = job["batch"]
     return {
-        "schema_version": 1,
+        "schema_version": TRANSLATION_SCHEMA_VERSION,
         "job_id": job["job_id"],
         "project_id": project["project_id"],
         "batch_id": batch["batch_id"],
@@ -195,10 +210,21 @@ def validate_translation_result(
         response = {}
         problems.append("result-envelope: expected an object")
 
+    job_version = job.get("schema_version")
+    try:
+        require_supported_schema_version(job_version, document="job")
+    except TranslationGatewayError as exc:
+        problems.append(str(exc))
+    response_version = response.get("schema_version")
+    try:
+        require_supported_schema_version(response_version, document="result")
+    except TranslationGatewayError as exc:
+        problems.append(str(exc))
+
     project = job.get("project", {})
     batch = job.get("batch", {})
     expected_meta = {
-        "schema_version": 1,
+        "schema_version": job_version if job_version in SUPPORTED_TRANSLATION_SCHEMA_VERSIONS else TRANSLATION_SCHEMA_VERSION,
         "job_id": job.get("job_id"),
         "project_id": project.get("project_id"),
         "batch_id": batch.get("batch_id"),
