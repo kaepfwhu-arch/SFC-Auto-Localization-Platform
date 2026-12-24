@@ -95,6 +95,7 @@
         },
         "initial_state": {
           "enum": [
+            "current_state",
             "power_on",
             "soft_reset",
             "save_state"
