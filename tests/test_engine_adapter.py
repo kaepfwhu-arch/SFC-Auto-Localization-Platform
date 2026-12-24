@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -187,6 +188,134 @@ lua = ["scripts/acceptance.lua"]
                 self.assertEqual(result["status"], "skipped")
                 self.assertIn("NOT performed", result["notes"][0])
 
+            self.assertEqual(hashlib.sha256(rom_path.read_bytes()).hexdigest(), digest)
+
+    def test_translation_job_export_and_result_validation(self):
+        engine_root_value = os.environ.get("SFCLOC_ENGINE_ROOT")
+        if not engine_root_value:
+            self.skipTest("SFCLOC_ENGINE_ROOT is not configured")
+        adapter = SfclocEngineAdapter(
+            Path(engine_root_value).resolve(), ENGINE_REPOSITORY, ENGINE_COMMIT,
+        )
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            game_dir = root / "game"
+            workspace = root / "workspace"
+            game_dir.mkdir()
+            rom_path = root / "synthetic-only.sfc"
+            original = synthetic_lorom()
+            rom_path.write_bytes(original)
+            digest = hashlib.sha256(original).hexdigest()
+            (game_dir / "game.toml").write_text(
+                '[game]\\nid = "synthetic-fixture"\\n', encoding="utf-8"
+            )
+            project = {
+                "project_id": "synthetic-fixture",
+                "source_rom_sha256": digest,
+                "game_dir": str(game_dir),
+                "rom_path": str(rom_path),
+                "workspace": str(workspace),
+            }
+
+            batch_dir = workspace / "text" / "batches"
+            batch_dir.mkdir(parents=True)
+            batch = {
+                "batch_id": "0000",
+                "instructions": "Translate into Taiwanese Traditional Chinese.",
+                "glossary": {"あい": "愛"},
+                "items": [{"id": "msg:001", "ja": "あい<END>",
+                           "max_cells": 10, "max_bytes": 16}],
+            }
+            batch_file = batch_dir / "batch_0000.json"
+            batch_file.write_text(json.dumps(batch, ensure_ascii=False), encoding="utf-8")
+
+            exported = adapter.export_translation_jobs(project)
+            self.assertEqual(exported["status"], "done", exported["notes"])
+            self.assertEqual(len(exported["jobs"]), 1)
+            self.assertEqual(exported["jobs"][0]["content"], batch)
+            self.assertEqual(
+                exported["jobs"][0]["sha256"],
+                hashlib.sha256(batch_file.read_bytes()).hexdigest(),
+            )
+
+            accepted = adapter.validate_translation_results(
+                project, batch, [{"id": "msg:001", "zh": "愛<END>"}],
+            )
+            self.assertEqual(accepted["status"], "done", accepted["notes"])
+            self.assertEqual(accepted["accepted"], {"msg:001": "愛<END>"})
+
+            rejected = adapter.validate_translation_results(
+                project, batch, [{"id": "msg:001", "zh": "愛"}],
+            )
+            self.assertEqual(rejected["status"], "failed")
+            self.assertTrue(any("control-code-mismatch" in issue
+                                for issue in rejected["problems"]))
+
+    def test_bps_verification_checks_base_and_target_hashes(self):
+        engine_root_value = os.environ.get("SFCLOC_ENGINE_ROOT")
+        if not engine_root_value:
+            self.skipTest("SFCLOC_ENGINE_ROOT is not configured")
+        engine_root = Path(engine_root_value).resolve()
+        adapter = SfclocEngineAdapter(
+            engine_root, ENGINE_REPOSITORY, ENGINE_COMMIT,
+        )
+        # Build the fixture patch with the exact pinned engine implementation.
+        sys.path.insert(0, str(engine_root / "nextgen"))
+        try:
+            from sfcloc.patch import create_bps
+        finally:
+            sys.path.pop(0)
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            game_dir = root / "game"
+            game_dir.mkdir()
+            original = synthetic_lorom()
+            rom_path = root / "synthetic-only.sfc"
+            rom_path.write_bytes(original)
+            rom_path.chmod(0o444)
+            digest = hashlib.sha256(original).hexdigest()
+            (game_dir / "game.toml").write_text(
+                '[game]\\nid = "synthetic-fixture"\\n', encoding="utf-8"
+            )
+            project = {
+                "project_id": "synthetic-fixture",
+                "source_rom_sha256": digest,
+                "game_dir": str(game_dir),
+                "rom_path": str(rom_path),
+                "workspace": str(root / "workspace"),
+            }
+
+            target = bytearray(original)
+            target[0x100:0x104] = b"TEST"
+            target_bytes = bytes(target)
+            target_sha = hashlib.sha256(target_bytes).hexdigest()
+            patch_path = root / "synthetic-only.bps"
+            patch_path.write_bytes(create_bps(original, target_bytes))
+
+            verified = adapter.verify_patch(project, patch_path, target_sha)
+            self.assertEqual(verified["status"], "done", verified["notes"])
+            self.assertTrue(verified["verified"])
+            self.assertEqual(verified["base_rom_sha256"], digest)
+            self.assertEqual(verified["actual_target_sha256"], target_sha)
+            self.assertEqual(
+                verified["patch_sha256"],
+                hashlib.sha256(patch_path.read_bytes()).hexdigest(),
+            )
+
+            wrong_target = adapter.verify_patch(project, patch_path, "0" * 64)
+            self.assertEqual(wrong_target["status"], "failed")
+            self.assertFalse(wrong_target["verified"])
+
+            altered_base = root / "wrong-base.sfc"
+            altered = bytearray(original)
+            altered[0x200] ^= 0x01
+            altered_base.write_bytes(altered)
+            wrong_base = adapter.verify_patch(
+                project, patch_path, target_sha, base_rom_path=altered_base,
+            )
+            self.assertEqual(wrong_base["status"], "failed")
+            self.assertIn("base ROM SHA-256", wrong_base["notes"][0])
             self.assertEqual(hashlib.sha256(rom_path.read_bytes()).hexdigest(), digest)
 
     def test_source_hash_mismatch_blocks_inspection(self):
