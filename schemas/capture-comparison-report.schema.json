@@ -85,7 +85,8 @@
         "baseline_size_bytes",
         "candidate_size_bytes",
         "file_bytes_equal",
-        "comparison_scope"
+        "comparison_scope",
+        "pixel_comparison"
       ],
       "properties": {
         "status": {
@@ -109,7 +110,79 @@
           "type": "boolean"
         },
         "comparison_scope": {
-          "const": "file_sha256_only"
+          "const": "pixel_and_file_sha256"
+        },
+        "pixel_comparison": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "width",
+            "height",
+            "total_pixels",
+            "differing_pixels",
+            "differing_pixel_ratio",
+            "mean_absolute_channel_difference",
+            "max_absolute_channel_difference",
+            "pixel_equal"
+          ],
+          "properties": {
+            "width": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "height": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "total_pixels": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "differing_pixels": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "differing_pixel_ratio": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "mean_absolute_channel_difference": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 255
+            },
+            "max_absolute_channel_difference": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            },
+            "pixel_equal": {
+              "type": "boolean"
+            },
+            "diff_image": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "file_name",
+                "sha256",
+                "size_bytes"
+              ],
+              "properties": {
+                "file_name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "sha256": {
+                  "$ref": "#/$defs/sha256"
+                },
+                "size_bytes": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          }
         }
       }
     },
