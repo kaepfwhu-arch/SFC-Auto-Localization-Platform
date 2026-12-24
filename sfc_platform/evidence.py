@@ -141,6 +141,34 @@ class EvidenceStore:
         records = [self._read(path) for path in sorted(self.evidence_dir.glob("*.json"))]
         return records
 
+    def validate_references(
+        self,
+        evidence_ids: list[str],
+        *,
+        require_artifacts: bool = False,
+    ) -> list[dict[str, Any]]:
+        """Validate stage provenance against this project's reviewed evidence."""
+        if not isinstance(evidence_ids, list):
+            raise EvidenceStoreError("evidence_ids must be an array")
+        if any(not isinstance(item, str) or not item for item in evidence_ids):
+            raise EvidenceStoreError("evidence_ids must contain non-empty strings")
+        if len(set(evidence_ids)) != len(evidence_ids):
+            raise EvidenceStoreError("evidence_ids must be unique")
+        expected_hash = self.project["rom"]["sha256"].lower()
+        records = []
+        for evidence_id in evidence_ids:
+            item = self.get(evidence_id)
+            if item.get("game_id") != self.game_id:
+                raise EvidenceStoreError(f"evidence {evidence_id} belongs to a different game_id")
+            if str(item.get("source_rom_sha256", "")).lower() != expected_hash:
+                raise EvidenceStoreError(f"evidence {evidence_id} source ROM SHA-256 differs from registered source_rom")
+            if item.get("status") != "confirmed":
+                raise EvidenceStoreError(f"evidence {evidence_id} must be confirmed before it can be attached to a stage")
+            if require_artifacts and not item.get("artifact_hashes"):
+                raise EvidenceStoreError(f"evidence {evidence_id} must include artifact_hashes for emulator-stage acceptance")
+            records.append(item)
+        return records
+
     def review(
         self,
         evidence_id: str,
