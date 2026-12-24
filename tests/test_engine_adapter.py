@@ -424,6 +424,20 @@ sha256 = "{digest}"
                 "--workspace", str(workspace),
             ]
 
+            wrong_workspace_error = StringIO()
+            wrong_workspace_command = list(common)
+            wrong_workspace_command[wrong_workspace_command.index("--workspace") + 1] = str(root / "unregistered-workspace")
+            with redirect_stderr(wrong_workspace_error):
+                wrong_workspace_code = platform_main(
+                    wrong_workspace_command + ["--stage-id", "identify"]
+                )
+            self.assertEqual(wrong_workspace_code, 2)
+            self.assertIn("does not match project manifest", wrong_workspace_error.getvalue())
+            self.assertEqual(
+                ProjectStore(private_root).get_state(manifest["game_id"])["stages"],
+                {},
+            )
+
             identify_output = StringIO()
             with redirect_stdout(identify_output):
                 identify_code = platform_main(common + ["--stage-id", "identify"])
