@@ -207,7 +207,10 @@ lua = ["scripts/acceptance.lua"]
             rom_path.write_bytes(original)
             digest = hashlib.sha256(original).hexdigest()
             (game_dir / "game.toml").write_text(
-                '[game]\\nid = "synthetic-fixture"\\n', encoding="utf-8"
+                """[game]
+id = "synthetic-fixture"
+""",
+                encoding="utf-8",
             )
             project = {
                 "project_id": "synthetic-fixture",
@@ -276,7 +279,10 @@ lua = ["scripts/acceptance.lua"]
             rom_path.chmod(0o444)
             digest = hashlib.sha256(original).hexdigest()
             (game_dir / "game.toml").write_text(
-                '[game]\\nid = "synthetic-fixture"\\n', encoding="utf-8"
+                """[game]
+id = "synthetic-fixture"
+""",
+                encoding="utf-8",
             )
             project = {
                 "project_id": "synthetic-fixture",
