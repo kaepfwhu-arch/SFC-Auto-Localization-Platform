@@ -1,0 +1,170 @@
+"""Pinned stage catalog tests: synthetic dependency graph only."""
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from jsonschema import Draft202012Validator
+
+from sfc_platform.stages import (
+    StageCatalogError,
+    dependencies_ready,
+    normalize_stage_catalog,
+    validate_catalog_schema,
+)
+from sfc_platform.state import ProjectStore, ProjectStoreError
+
+
+ENGINE_COMMIT = "5c212c2f27583024f18d13d679ee508bfc158010"
+PROJECT = {
+    "game_id": "stage-fixture",
+    "engine": {
+        "engine_name": "sfcloc",
+        "repository": "sierbttoto/sfc-localization-harness-ci",
+        "commit": ENGINE_COMMIT,
+    },
+}
+ENGINE = {
+    "name": "sfcloc",
+    "version": "0.1.0",
+    "repository": "sierbttoto/sfc-localization-harness-ci",
+    "commit": ENGINE_COMMIT,
+}
+
+
+def response(stages=None, *, status="done", engine=None):
+    return {
+        "status": status,
+        "engine": engine or dict(ENGINE),
+        "stages": stages if stages is not None else [
+            {"id": "identify", "requires": [], "description": "Identify ROM"},
+            {"id": "analyze", "requires": ["identify"], "description": "Analyze ROM"},
+            {"id": "extract", "requires": ["analyze"], "description": "Extract text"},
+        ],
+    }
+
+
+def write_schema_validator():
+    schema_path = Path(__file__).resolve().parents[1] / "schemas" / "stage-catalog.schema.json"
+    schema = json.loads(schema_path.read_text(encoding="utf-8"))
+    Draft202012Validator.check_schema(schema)
+    return schema
+
+
+class StageCatalogTests(unittest.TestCase):
+    def test_catalog_is_normalized_pinned_and_schema_valid(self):
+        catalog = normalize_stage_catalog(PROJECT, response())
+        self.assertEqual(catalog["engine"]["commit"], ENGINE_COMMIT)
+        self.assertEqual([stage["id"] for stage in catalog["stages"]],
+                         ["analyze", "extract", "identify"])
+        schema = write_schema_validator()
+        validate_catalog_schema(catalog, schema)
+        self.assertEqual(len(catalog["catalog_sha256"]), 64)
+
+    def test_catalog_hash_is_deterministic_and_dependency_order_is_canonical(self):
+        original = response()
+        reversed_response = response(list(reversed(original["stages"])))
+        left = normalize_stage_catalog(PROJECT, original)
+        right = normalize_stage_catalog(PROJECT, reversed_response)
+        self.assertEqual(left, right)
+
+    def test_catalog_requires_success_and_exact_engine_pin(self):
+        with self.assertRaisesRegex(StageCatalogError, "not ready: waiting"):
+            normalize_stage_catalog(PROJECT, response(status="waiting"))
+
+        wrong_commit = dict(ENGINE, commit="d" * 40)
+        with self.assertRaisesRegex(StageCatalogError, "differs from project pin"):
+            normalize_stage_catalog(PROJECT, response(engine=wrong_commit))
+
+        wrong_repo = dict(ENGINE, repository="someone/else")
+        with self.assertRaisesRegex(StageCatalogError, "repository"):
+            normalize_stage_catalog(PROJECT, response(engine=wrong_repo))
+
+    def test_duplicate_unknown_self_and_cycle_dependencies_are_rejected(self):
+        duplicate = [
+            {"id": "identify", "requires": [], "description": ""},
+            {"id": "identify", "requires": [], "description": ""},
+        ]
+        with self.assertRaisesRegex(StageCatalogError, "duplicate stage ID"):
+            normalize_stage_catalog(PROJECT, response(duplicate))
+
+        unknown = [
+            {"id": "analyze", "requires": ["missing"], "description": ""},
+        ]
+        with self.assertRaisesRegex(StageCatalogError, "unknown stage missing"):
+            normalize_stage_catalog(PROJECT, response(unknown))
+
+        self_dep = [{"id": "analyze", "requires": ["analyze"], "description": ""}]
+        with self.assertRaisesRegex(StageCatalogError, "cannot depend on itself"):
+            normalize_stage_catalog(PROJECT, response(self_dep))
+
+        cycle = [
+            {"id": "analyze", "requires": ["extract"], "description": ""},
+            {"id": "extract", "requires": ["analyze"], "description": ""},
+        ]
+        with self.assertRaisesRegex(StageCatalogError, "dependency cycle"):
+            normalize_stage_catalog(PROJECT, response(cycle))
+
+    def test_dependencies_ready_requires_every_upstream_stage_done(self):
+        catalog = normalize_stage_catalog(PROJECT, response())
+        state = {"stages": {}}
+        ready, missing = dependencies_ready(catalog, state, "extract")
+        self.assertFalse(ready)
+        self.assertEqual(missing, ["analyze"])
+
+        state["stages"]["analyze"] = {"status": "done"}
+        ready, missing = dependencies_ready(catalog, state, "extract")
+        self.assertTrue(ready)
+        self.assertEqual(missing, [])
+
+        state["stages"]["analyze"]["status"] = "skipped"
+        ready, missing = dependencies_ready(catalog, state, "extract")
+        self.assertFalse(ready)
+        self.assertEqual(missing, ["analyze"])
+
+    def test_project_store_pins_catalog_and_detects_tampering(self):
+        manifest = {
+            "schema_version": 1,
+            "game_id": PROJECT["game_id"],
+            "title": "Stage Fixture",
+            "source_language": "ja-JP",
+            "target_language": "zh-Hant-TW",
+            "rom": {
+                "file_name": "synthetic.sfc",
+                "size_bytes": 65536,
+                "crc32": "00000000",
+                "sha256": "a" * 64,
+                "mapper": "LoROM",
+            },
+            "engine": {
+                "repository": ENGINE["repository"],
+                "commit": ENGINE_COMMIT,
+                "engine_name": "sfcloc",
+            },
+            "workspace": "./private-workspace/stage-fixture",
+        }
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "private"
+            store = ProjectStore(root)
+            store.register(manifest)
+            catalog = store.register_stage_catalog(PROJECT["game_id"], response())
+            self.assertEqual(store.get_stage_catalog(PROJECT["game_id"]), catalog)
+
+            with self.assertRaisesRegex(ProjectStoreError, "different stage catalog"):
+                store.register_stage_catalog(
+                    PROJECT["game_id"],
+                    response([{"id": "only", "requires": [], "description": "Changed catalog"}]),
+                )
+
+            catalog_path = root / PROJECT["game_id"] / "stage-catalog.json"
+            changed = json.loads(catalog_path.read_text(encoding="utf-8"))
+            changed["stages"][0]["description"] = "tampered"
+            catalog_path.write_text(json.dumps(changed), encoding="utf-8")
+            with self.assertRaisesRegex(ProjectStoreError, "SHA-256 mismatch"):
+                store.get_stage_catalog(PROJECT["game_id"])
+
+
+if __name__ == "__main__":
+    unittest.main()
