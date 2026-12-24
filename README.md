@@ -40,7 +40,7 @@ The public CI repository is the candidate source for the reusable NextGen `sfclo
 
 ## Current implementation boundary
 
-The repository now contains a working CLI/control layer for private project registration, pinned engine stage catalogs, prerequisite-gated single-stage execution, reviewed evidence records, explicit retry/invalidation history, translation-job packaging and result validation, local Mesen2-Diz and Stable-Retro/Snes9x capture runners, and private emulator-capture artifact intake.
+The repository now contains a working CLI/control layer for private project registration, pinned engine stage catalogs, prerequisite-gated single-stage execution, reviewed evidence records, explicit retry/invalidation history, translation-job packaging and result validation, local Mesen2-Diz and Stable-Retro/Snes9x capture runners, private emulator-capture artifact intake, baseline/candidate pixel and VRAM comparison, and a human-reviewed emulator acceptance report gate.
 
 It now includes two local emulator capture runners: Mesen2-Diz IPC snapshots (screenshot, full VRAM and CPU/PPU state, with opt-in controller route replay) and Stable-Retro/Snes9x captures (framebuffer, core provenance, opt-in route replay, and the 64 KiB libretro VRAM block when the core exposes the standard memory API). Snes9x PPU registers/state are not yet captured. These are local tools, not GitHub-hosted desktop control. CI includes a real Stable-Retro/Snes9x core smoke test against a synthetic homebrew ROM, but does not prove acceptance of any commercial game. Model-provider invocation and a background agent scheduler are still not implemented.
 
