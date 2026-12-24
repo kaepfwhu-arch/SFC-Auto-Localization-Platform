@@ -367,6 +367,29 @@ class ProjectStore:
                 raise ProjectStoreError(
                     f"stage {stage_id} requires done prerequisites: {', '.join(missing)}"
                 )
+
+        current_record = state["stages"].get(stage_id)
+        effective_evidence_ids = (
+            evidence_ids
+            if evidence_ids is not None
+            else (current_record.get("evidence_ids", []) if current_record else [])
+        )
+        require_emulator_artifacts = stage_id == "emulator" and next_status == "done"
+        if require_emulator_artifacts and not effective_evidence_ids:
+            raise ProjectStoreError(
+                "emulator stage requires at least one confirmed artifact evidence ID before completion"
+            )
+        if effective_evidence_ids:
+            # Local import avoids a module cycle: EvidenceStore itself uses ProjectStore.
+            from .evidence import EvidenceStore, EvidenceStoreError
+            try:
+                EvidenceStore(self.root, game_id).validate_references(
+                    effective_evidence_ids,
+                    require_artifacts=require_emulator_artifacts,
+                )
+            except EvidenceStoreError as exc:
+                raise ProjectStoreError(f"invalid stage evidence: {exc}") from exc
+
         updated = transition_stage(
             state,
             stage_id=stage_id,
