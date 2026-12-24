@@ -197,11 +197,16 @@ def compare_capture_packages(
     except CaptureIntakeError as exc:
         raise CaptureComparisonError(str(exc)) from exc
 
+    baseline_emulator = dict(baseline["emulator"])
+    candidate_emulator = dict(candidate["emulator"])
+    baseline_settings_sha = baseline_emulator.pop("settings_sha256", None)
+    candidate_settings_sha = candidate_emulator.pop("settings_sha256", None)
+
     equality_checks = {
         "game_id": baseline["game_id"] == candidate["game_id"],
         "source_rom_sha256": baseline["source_rom_sha256"] == candidate["source_rom_sha256"],
         "scene_id": baseline["scene_id"] == candidate["scene_id"],
-        "emulator_identity": _canonical(baseline["emulator"]) == _canonical(candidate["emulator"]),
+        "emulator_identity": _canonical(baseline_emulator) == _canonical(candidate_emulator),
         "input_route": _canonical(baseline["input_route"]) == _canonical(candidate["input_route"]),
     }
     failed = [key for key, passed in equality_checks.items() if not passed]
@@ -210,6 +215,16 @@ def compare_capture_packages(
             "baseline and candidate captures are not comparable; mismatched fields: "
             + ", ".join(failed)
         )
+
+    if baseline_settings_sha and candidate_settings_sha:
+        if baseline_settings_sha != candidate_settings_sha:
+            raise CaptureComparisonError(
+                "baseline and candidate settings_fingerprint values differ"
+            )
+        settings_fingerprint = "matched"
+    else:
+        # Missing a fingerprint on either side prevents a complete settings comparison.
+        settings_fingerprint = "not_recorded"
 
     baseline_files = _manifest_artifacts(baseline, baseline_artifact_root)
     candidate_files = _manifest_artifacts(candidate, candidate_artifact_root)
@@ -266,10 +281,16 @@ def compare_capture_packages(
         }
 
     settings_note = (
-        "Emulator settings/configuration fingerprints are not part of capture schema v1; "
-        "matching emulator/core version and route does not prove every rendering option is identical."
+        "The settings fingerprint is the SHA-256 of the operator-selected settings file. "
+        "It proves the selected file bytes match, but does not independently prove those exact "
+        "settings were loaded as effective emulator settings."
+        if settings_fingerprint == "matched"
+        else "A settings-file fingerprint is missing on at least one capture; emulator settings comparability is unverified."
     )
-    complete = vram.get("status") == "compared"
+    complete = (
+        vram.get("status") == "compared"
+        and settings_fingerprint == "matched"
+    )
     report = {
         "schema_version": 1,
         "status": "done" if complete else "partial",
@@ -286,13 +307,13 @@ def compare_capture_packages(
         "compatibility": {
             **equality_checks,
             "tested_roms_differ": baseline["tested_rom_sha256"] != candidate["tested_rom_sha256"],
-            "settings_fingerprint": "not_recorded",
+            "settings_fingerprint": settings_fingerprint,
         },
         "screenshot": screenshot,
         "vram": vram,
         "notes": [
             settings_note,
-            "Screenshot comparison is file-hash comparison only; it is not a pixel-level visual-difference report.",
+            "Screenshot metrics are pixel-level technical differences, not human legibility or visual-correctness judgments.",
             "VRAM byte differences identify changed PPU memory bytes, not their semantic meaning or visual correctness.",
             "Human inspection is still required before either capture can be accepted as a game QA result.",
         ],
