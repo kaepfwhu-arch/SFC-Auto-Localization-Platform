@@ -286,12 +286,27 @@ def _execute_stage(args: argparse.Namespace) -> int:
         raise CliInputError(f"stage {args.stage_id} is already done and immutable")
     if current_status == "running":
         raise CliInputError(f"stage {args.stage_id} is already marked running; inspect its prior attempt first")
+
+    evidence_ids = args.evidence_id or (
+        current_record.get("evidence_ids", []) if current_record else []
+    )
+    if args.stage_id == "emulator" and not evidence_ids:
+        raise CliInputError(
+            "emulator stage requires at least one reviewed --evidence-id with artifact hashes"
+        )
+    if evidence_ids:
+        EvidenceStore(args.private_root, args.game_id).validate_references(
+            evidence_ids,
+            require_artifacts=args.stage_id == "emulator",
+        )
+
     if current_status != "ready":
         state = store.transition(
             args.game_id,
             stage_id=args.stage_id,
             next_status="ready",
             engine_commit=pinned_engine["commit"],
+            evidence_ids=evidence_ids,
             notes=["Explicit execute-stage request accepted after prerequisite validation."],
         )
 
@@ -306,6 +321,7 @@ def _execute_stage(args: argparse.Namespace) -> int:
         next_status="running",
         engine_commit=pinned_engine["commit"],
         input_hashes=input_hashes,
+        evidence_ids=evidence_ids,
         command=f"sfcloc run_stage {args.stage_id}",
         notes=["Execution started through the pinned platform adapter."],
     )
@@ -323,6 +339,7 @@ def _execute_stage(args: argparse.Namespace) -> int:
         engine_commit=pinned_engine["commit"],
         input_hashes=input_hashes,
         output_hashes=result.get("outputs", {}),
+        evidence_ids=evidence_ids,
         notes=result.get("notes", []),
         command=f"sfcloc run_stage {args.stage_id}",
     )
@@ -334,6 +351,7 @@ def _execute_stage(args: argparse.Namespace) -> int:
         "source_rom_sha256": manifest["rom"]["sha256"],
         "engine_commit": pinned_engine["commit"],
         "output_hashes": record["output_hashes"],
+        "evidence_ids": record["evidence_ids"],
         "notes": record["notes"],
     }, ensure_ascii=False, sort_keys=True))
     if result_status == "done":
@@ -425,6 +443,12 @@ def build_parser() -> argparse.ArgumentParser:
     execute.add_argument("--rom-path", required=True, help="Original source ROM; it is verified and never modified.")
     execute.add_argument("--workspace", required=True, help="Private engine working directory.")
     execute.add_argument("--stage-id", required=True)
+    execute.add_argument(
+        "--evidence-id",
+        action="append",
+        default=[],
+        help="Attach an existing confirmed evidence record; repeat for multiple IDs.",
+    )
     execute.set_defaults(handler=_execute_stage)
 
     transition = subparsers.add_parser(
