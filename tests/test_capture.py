@@ -5,9 +5,12 @@ import hashlib
 import json
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
 from pathlib import Path
 
 from sfc_platform.capture import CaptureIntakeError, ingest_capture
+from sfc_platform.cli import main
 from sfc_platform.evidence import EvidenceStore
 from sfc_platform.state import ProjectStore
 
@@ -195,6 +198,22 @@ class EmulatorCaptureIntakeTests(unittest.TestCase):
         self.write_manifest()
         with self.assertRaisesRegex(CaptureIntakeError, "overlap or are out of order"):
             self.ingest()
+
+    def test_ingest_capture_cli_creates_private_candidate_evidence(self):
+        stdout = StringIO()
+        with redirect_stdout(stdout):
+            code = main([
+                "ingest-capture",
+                "--private-root", str(self.private_root),
+                "--game-id", self.project["game_id"],
+                "--manifest", str(self.manifest_path),
+                "--artifact-root", str(self.artifact_root),
+                "--tested-rom", str(self.rom_path),
+            ])
+        self.assertEqual(code, 0, stdout.getvalue())
+        output = json.loads(stdout.getvalue())
+        self.assertEqual(output["status"], "candidate")
+        self.assertEqual(output["tested_rom_sha256"], self.tested_hash)
 
     def test_save_state_route_requires_state_hash(self):
         self.manifest["input_route"]["initial_state"] = "save_state"
