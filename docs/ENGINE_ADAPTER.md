@@ -80,13 +80,13 @@ Supported operations:
 | get_state(project) | Read persisted engine stage state. |
 | export_translation_jobs(project) | Return ROM-free JSON translation batches from the private workspace. |
 | validate_translation_results(project, batch, results) | Use the engine's control-code and ID validation. |
-| verify_patch(project, patch, target_sha256) | Apply a BPS patch in memory and compare the result with the expected target SHA-256. |
+| verify_patch(project, patch, target_sha256) | Confirm the base ROM SHA-256 matches the project, apply BPS in memory, and compare the target SHA-256. Return base, patch and target hashes. |
 
 ## Safety and limits
 
 - Source ROM identity is checked before inspection and source ROM SHA-256 is checked before and after each stage.
 - The engine's own identify stage creates a separate working copy. The adapter does not change that behavior.
-- Patch verification is in-memory; it does not write a target ROM.
+- Patch verification is in-memory; it first confirms the selected base ROM matches the source hash in the project manifest, then checks the BPS CRCs and expected target SHA-256. It does not write a target ROM.
 - A missing optional tool must remain unavailable in doctor; no placeholder executable or synthetic success is returned.
 - not_implemented, waiting, and skipped remain non-success states for downstream gates.
 - Translation batch export returns data to the caller but does not persist translation content in this platform repository.
@@ -95,4 +95,4 @@ Supported operations:
 
 ## CI contract test
 
-The platform workflow checks out the exact engine commit into .engine/, then runs the adapter against a generated synthetic LoROM. The fixture includes no commercial game data. It exercises engine identity, stage discovery, ROM inspection, identify/analyze, truthful not_implemented propagation, state retrieval and immutable source-hash checks.
+The platform workflow checks out the exact engine commit into .engine/, then runs the adapter against a generated synthetic LoROM. The fixture includes no commercial game data. It exercises engine identity, stage discovery, ROM inspection, identify/analyze, truthful not_implemented and skipped propagation, state retrieval, translation-job export, control-code validation, BPS base/target hash verification and immutable source-hash checks.
