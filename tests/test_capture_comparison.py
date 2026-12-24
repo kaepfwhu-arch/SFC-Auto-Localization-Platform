@@ -160,6 +160,24 @@ class CaptureComparisonTests(unittest.TestCase):
         with self.assertRaisesRegex(CaptureComparisonError, "emulator_identity"):
             self.compare()
 
+    def test_different_snes9x_core_binary_hash_blocks_comparison(self):
+        identity = {
+            "name": "Snes9x",
+            "version": "unknown",
+            "core_name": "snes9x",
+            "core_version": "unknown",
+            "core_sha256": "d" * 64,
+        }
+        self.baseline["emulator"] = dict(identity)
+        self.candidate["emulator"] = dict(identity)
+        self.write_manifests()
+        self.assertEqual(self.compare()["status"], "done")
+
+        self.candidate["emulator"]["core_sha256"] = "e" * 64
+        self.write_manifests()
+        with self.assertRaisesRegex(CaptureComparisonError, "emulator_identity"):
+            self.compare()
+
     def test_different_source_project_or_scene_blocks_comparison(self):
         self.candidate["source_rom_sha256"] = "d" * 64
         self.write_manifests()
