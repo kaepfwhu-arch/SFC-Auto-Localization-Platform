@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SFC Localization Project Manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "game_id", "title", "source_language", "target_language", "rom", "engine", "workspace"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "game_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{1,62}$"},
+    "title": {"type": "string", "minLength": 1},
+    "source_language": {"const": "ja-JP"},
+    "target_language": {"const": "zh-Hant-TW"},
+    "rom": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["file_name", "size_bytes", "crc32", "sha256", "mapper"],
+      "properties": {
+        "file_name": {"type": "string", "minLength": 1},
+        "size_bytes": {"type": "integer", "minimum": 1},
+        "crc32": {"type": "string", "pattern": "^[0-9A-Fa-f]{8}$"},
+        "sha256": {"type": "string", "pattern": "^[0-9A-Fa-f]{64}$"},
+        "mapper": {"enum": ["LoROM", "HiROM", "ExHiROM", "unknown"]},
+        "header_offset": {"type": ["integer", "null"], "minimum": 0}
+      }
+    },
+    "engine": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["repository", "commit"],
+      "properties": {
+        "repository": {"type": "string", "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"},
+        "commit": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+        "engine_name": {"type": "string", "default": "sfcloc"}
+      }
+    },
+    "workspace": {"type": "string", "minLength": 1, "description": "Local/private working directory. Do not store ROM bytes or working artifacts in this public repository."},
+    "glossary": {"type": ["string", "null"]},
+    "notes": {"type": "string"}
+  }
+}
