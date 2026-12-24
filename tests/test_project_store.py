@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 
 from sfc_platform.state import ProjectStore, ProjectStoreError, transition_stage
+from sfc_platform.evidence import EvidenceStore
 
 
 GAME_ID = "synthetic-fixture"
@@ -124,6 +125,25 @@ class ProjectStoreTests(unittest.TestCase):
             )
             self.assertEqual(running["stages"]["analyze"]["started_at"], "2026-12-24T01:01:00Z")
             self.assertIsNone(running["stages"]["analyze"]["completed_at"])
+
+            evidence_store = EvidenceStore(store.root, GAME_ID)
+            evidence_store.add({
+                "schema_version": 1,
+                "evidence_id": "synthetic-header-check",
+                "game_id": GAME_ID,
+                "source_rom_sha256": ROM_SHA,
+                "status": "candidate",
+                "claim": "Synthetic ROM header metadata was checked.",
+                "method": "synthetic project-store test fixture",
+                "tool": {"name": "synthetic-checker", "version": "1.0"},
+                "created_at": "2026-12-24T01:01:30Z",
+            })
+            evidence_store.review(
+                "synthetic-header-check",
+                status="confirmed",
+                reviewed_by="synthetic-test-reviewer",
+                reviewed_at="2026-12-24T01:01:45Z",
+            )
 
             done = store.transition(
                 GAME_ID,
