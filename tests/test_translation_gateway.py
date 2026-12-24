@@ -11,6 +11,7 @@ from sfc_platform.translation import (
     TranslationGatewayError,
     build_translation_job,
     build_translation_result,
+    package_engine_export,
     validate_translation_result,
 )
 
@@ -65,7 +66,32 @@ class TranslationGatewayTests(unittest.TestCase):
         self.assertEqual(list(load_validator("translation-result.schema.json").iter_errors(result)), [])
         self.assertEqual(job["project"]["source_rom_sha256"], PROJECT["source_rom_sha256"])
         self.assertEqual(job["engine"]["commit"], ENGINE["commit"])
-        self.assertEqual(job["job_id"], "synthetic-fixture:0000:" + "a" * 12)
+        self.assertEqual(
+            job["job_id"],
+            "synthetic-fixture:0000:" + "a" * 12 + ":" + job["batch_sha256"][:12],
+        )
+
+    def test_engine_export_is_packaged_with_file_and_content_provenance(self):
+        packaged = package_engine_export(PROJECT, ENGINE, {
+            "status": "done",
+            "jobs": [{
+                "file_name": "batch_0000.json",
+                "sha256": "b" * 64,
+                "content": BATCH,
+            }],
+        })
+        self.assertEqual(packaged["status"], "done")
+        self.assertEqual(len(packaged["jobs"]), 1)
+        job = packaged["jobs"][0]
+        self.assertEqual(job["engine_batch_file_name"], "batch_0000.json")
+        self.assertEqual(job["engine_batch_file_sha256"], "b" * 64)
+        self.assertEqual(job["batch_sha256"], make_job()["batch_sha256"])
+
+        waiting = package_engine_export(PROJECT, ENGINE, {
+            "status": "waiting", "jobs": [], "notes": ["No batch exists yet."],
+        })
+        self.assertEqual(waiting["status"], "waiting")
+        self.assertEqual(waiting["jobs"], [])
 
     def test_builder_rejects_duplicate_source_ids_and_bad_engine_pins(self):
         duplicate_batch = dict(BATCH)
@@ -103,6 +129,7 @@ class TranslationGatewayTests(unittest.TestCase):
             {"id": "not-in-job", "zh": "多餘<END>"},
         ])
         response["source_rom_sha256"] = "b" * 64
+        response["batch_sha256"] = "c" * 64
         report = validate_translation_result(
             job, response, engine_ok({"msg:001": "愛<END>"}),
         )
@@ -111,10 +138,20 @@ class TranslationGatewayTests(unittest.TestCase):
         self.assertIn("duplicate-id:msg:001", report["problems"])
         self.assertIn("unknown-id:not-in-job", report["problems"])
         self.assertIn("metadata-mismatch:source_rom_sha256", report["problems"])
+        self.assertIn("metadata-mismatch:batch_sha256", report["problems"])
 
         missing = build_translation_result(job, [])
         missing_report = validate_translation_result(job, missing, engine_ok({}))
         self.assertIn("missing-id:msg:001", missing_report["problems"])
+
+    def test_engine_and_gateway_must_agree_on_accepted_translation_map(self):
+        job = make_job()
+        response = build_translation_result(job, [{"id": "msg:001", "zh": "愛<END>"}])
+        mismatch = validate_translation_result(
+            job, response, engine_ok({"msg:001": "不同文字<END>"}),
+        )
+        self.assertEqual(mismatch["status"], "failed")
+        self.assertIn("engine-accepted-result-mismatch", mismatch["problems"])
 
     def test_control_code_glossary_and_line_width_failures_are_rejected(self):
         job = make_job()
