@@ -187,10 +187,10 @@ class StableRetroCaptureTests(unittest.TestCase):
         captured = self.run_capture(route=route, allow=True)
         self.assertEqual(captured["frames_stepped"], 5)
         self.assertEqual(self.stable.emulator.steps, 5)
-        self.assertEqual(self.stable.emulator.masks[2][0], 0)
-        self.assertEqual(self.stable.emulator.masks[3][8], 1)
-        self.assertEqual(self.stable.emulator.masks[3][3], 0)
-        self.assertEqual(self.stable.emulator.masks[-1][0], 0)
+        self.assertEqual(self.stable.emulator.masks[2][3], 1)
+        self.assertEqual(self.stable.emulator.masks[4][8], 1)
+        self.assertEqual(self.stable.emulator.masks[4][3], 0)
+        self.assertEqual(self.stable.emulator.masks[-1][3], 0)
 
     def test_unknown_core_and_unknown_button_fail_closed(self):
         class WrongCore(FakeStableRetro):
