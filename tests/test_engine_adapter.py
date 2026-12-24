@@ -16,6 +16,7 @@ from pathlib import Path
 
 from sfc_platform.engine import SfclocEngineAdapter
 from sfc_platform.state import ProjectStore, ProjectStoreError
+from sfc_platform.evidence import EvidenceStore
 from sfc_platform.cli import main as platform_main
 from sfc_platform.translation import (
     build_translation_result,
@@ -451,12 +452,38 @@ sha256 = "{digest}"
             self.assertEqual(blocked_code, 2)
             self.assertIn("requires done prerequisites: analyze", blocked_error.getvalue())
 
+            evidence_store = EvidenceStore(private_root, manifest["game_id"])
+            evidence_store.add({
+                "schema_version": 1,
+                "evidence_id": "synthetic-execution-evidence",
+                "game_id": manifest["game_id"],
+                "source_rom_sha256": digest,
+                "status": "candidate",
+                "claim": "Synthetic integration-test evidence metadata.",
+                "method": "synthetic integration test fixture",
+                "tool": {"name": "platform-ci-test", "version": "1.0"},
+                "created_at": "2026-12-24T06:00:00Z",
+                "artifact_hashes": {"synthetic-evidence.json": "b" * 64},
+            })
+            evidence_store.review(
+                "synthetic-execution-evidence",
+                status="confirmed",
+                reviewed_by="synthetic-ci-reviewer",
+                reviewed_at="2026-12-24T06:01:00Z",
+            )
             analyze_output = StringIO()
             with redirect_stdout(analyze_output):
-                analyze_code = platform_main(common + ["--stage-id", "analyze"])
+                analyze_code = platform_main(common + [
+                    "--stage-id", "analyze",
+                    "--evidence-id", "synthetic-execution-evidence",
+                ])
             self.assertEqual(analyze_code, 0, analyze_output.getvalue())
             state = ProjectStore(private_root).get_state(manifest["game_id"])
             self.assertEqual(state["stages"]["analyze"]["status"], "done")
+            self.assertEqual(
+                state["stages"]["analyze"]["evidence_ids"],
+                ["synthetic-execution-evidence"],
+            )
 
             codec_output = StringIO()
             with redirect_stdout(codec_output):
