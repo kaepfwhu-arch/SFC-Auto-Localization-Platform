@@ -8,6 +8,7 @@ Use a private local directory outside the public Git checkout. The registry writ
 <private-root>/<game-id>/
   project.json
   state.json
+  stage-catalog.json
 ~~~
 
 It does not read, copy, modify or distribute ROM bytes. A manifest records ROM metadata and its expected SHA-256. The pinned sfcloc adapter later checks the actual ROM file against that hash before inspection/stage execution. Keep the game workspace and ROM in a separately protected private location.
@@ -27,6 +28,19 @@ python -m sfc_platform register-project \
 Registration is idempotent when the same manifest is submitted again. Reusing a game_id with different metadata is rejected; create a new game_id or implement an explicit migration rather than silently replacing ROM identity.
 
 The registry creates an empty state.json tied to the manifest's source ROM SHA-256. It does not decide whether a ROM is valid; that remains the engine adapter's identity/inspection responsibility.
+
+## Register the pinned engine stage catalog
+
+Before recording stage transitions, save the output of adapter.list_stages() using the project-pinned engine:
+
+~~~bash
+python -m sfc_platform register-stage-catalog \
+  --private-root "$HOME/sfc-localization-private/projects" \
+  --game-id synthetic-fixture \
+  --engine-stage-list ./private/engine-stage-list.json
+~~~
+
+The catalog is validated against the project's engine repository/name/commit. Stage IDs must be unique and valid; every prerequisite must exist; self-dependencies and dependency cycles are rejected. The normalized catalog is stored with its own SHA-256. A different catalog cannot silently replace the one already registered for the same engine pin.
 
 ## Record a stage lifecycle
 
@@ -69,8 +83,8 @@ Use repeated note and evidence-id arguments to preserve explanations and evidenc
 - Engine commit and SHA-256 values are checked before a transition is accepted.
 - A running/done record must include the manifest's exact source ROM SHA-256.
 - An output hash is provenance, not proof that a game scene was tested.
-- Only done is a successful dependency state. The non-success values remain explicit and cannot become done implicitly.
-- The registry never checks the ROM contents. Use the engine adapter for actual file hashing, ROM-header inspection and execution safeguards.
+- Only done is a successful dependency state. The non-success values remain explicit and cannot become done implicitly. A stage may enter ready, running or done only when every prerequisite in the registered engine catalog is done.
+- The registry never checks the ROM contents. Use the engine adapter for actual file hashing, ROM-header inspection and execution safeguards. The stored stage catalog pins dependency semantics to the same engine commit as the project.
 - There is no concurrent-worker lock or remote database in this initial local-first implementation; coordinate writes from one process at a time.
 
 
