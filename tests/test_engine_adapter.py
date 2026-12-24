@@ -160,7 +160,7 @@ class PinnedEngineIntegrationTests(unittest.TestCase):
             empty_path.mkdir()
             wrapper = root / "python-without-site-packages"
             wrapper.write_text(
-                "#!/bin/sh\\nexec " + sys.executable + " -S \"$@\"\\n",
+                "#!/bin/sh\nexec " + sys.executable + " -S \"$@\"\n",
                 encoding="utf-8",
             )
             wrapper.chmod(0o755)
