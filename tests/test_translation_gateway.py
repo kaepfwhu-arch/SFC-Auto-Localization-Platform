@@ -181,6 +181,17 @@ class TranslationGatewayTests(unittest.TestCase):
         self.assertTrue(any("unsupported result schema_version 2" in item
                             for item in report["problems"]))
 
+    def test_malformed_unhashable_schema_version_fails_closed(self):
+        job = make_job()
+        response = build_translation_result(job, [{"id": "msg:001", "zh": "愛<END>"}])
+        job["schema_version"] = ["1"]
+        report = validate_translation_result(
+            job, response, engine_ok({"msg:001": "愛<END>"}),
+        )
+        self.assertEqual(report["status"], "failed")
+        self.assertTrue(any("schema_version must be an integer" in item
+                            for item in report["problems"]))
+
     def test_schema_version_type_is_strict_and_boolean_is_not_integer(self):
         with self.assertRaisesRegex(TranslationGatewayError, "must be an integer"):
             require_supported_schema_version(True, document="job")
