@@ -216,6 +216,33 @@ The comparator rejects captures with different project IDs, registered source-RO
 
 The optional `--settings-file` hashes a private settings snapshot and records only its SHA-256, never its path or content. That fingerprint proves the selected file bytes match, but it does not independently prove that every option in the file was active in the running emulator. A missing fingerprint keeps the report `partial`. Treat the report as a technical diff, not automatic game acceptance. Human screenshot and VRAM review remains required.
 
+### Prepare and record human acceptance
+
+A technically complete comparison is not an acceptance decision. Prepare a private report first:
+
+~~~bash
+python -m sfc_platform prepare-acceptance-report \
+  --comparison-report ./private/reports/title-screen-comparison.json \
+  --acceptance-id title-screen-candidate-001 \
+  --output ./private/reports/title-screen-acceptance.json
+~~~
+
+A complete technical comparison produces `pending_review`; a partial comparison produces `blocked` and cannot be accepted. Open the private baseline/candidate screenshots and VRAM evidence, inspect changed pixels/VRAM regions, and check Traditional Chinese text legibility. Then record the human decision:
+
+~~~bash
+python -m sfc_platform review-acceptance-report \
+  --acceptance-report ./private/reports/title-screen-acceptance.json \
+  --comparison-report ./private/reports/title-screen-comparison.json \
+  --reviewer "your-reviewer-id" \
+  --decision accepted \
+  --screenshot-review passed \
+  --vram-review passed \
+  --text-legibility-review passed \
+  --note "Reviewed baseline and candidate captures."
+~~~
+
+Acceptance requires all three human checks to be `passed`. A rejection must identify at least one failed check. The acceptance record binds the exact comparison report SHA-256; changing that report after preparation invalidates the review attempt. Keep both reports, screenshots, diff PNG and VRAM files in the private project workspace. This CLI records the reviewer's attestation; it does not inspect images or make the legibility decision automatically.
+
 ### Shared intake and review
 
 Both runner commands hash files in place, write artifacts only under the requested local directory, create a `capture.json` manifest, and register a private `candidate` evidence record. They do not upload or commit ROMs, screenshots, save states or dumps. Artifact directories must be new or empty.
