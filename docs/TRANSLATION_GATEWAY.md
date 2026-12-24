@@ -61,8 +61,8 @@ report = validate_translation_result(job, response, engine_check)
 # report is deterministic and carries accepted/problems/deferred_checks fields.
 ~~~
 
-No provider call occurs in these functions. A provider integration requires separate provider selection, explicit secret configuration and its own auditable call record.
+No provider call occurs in these functions. The local commands for packaging exported batches and validating results are documented in [Translation CLI](CLI.md). A provider integration requires separate provider selection, explicit secret configuration and its own auditable call record.
 
 ## Compatibility
 
-The envelope is versioned independently of the engine's batch format. Future changes must add a new schema version or a documented backward-compatible extension. Import must reject unknown schema versions rather than silently reinterpret them.
+The envelope is versioned independently of the engine's batch format. Future changes must add a new schema version or a documented backward-compatible extension. The current implementation supports version 1 and rejects unknown versions rather than silently reinterpreting them. The CLI performs JSON Schema validation before import. Cross-version migrations remain unimplemented and require explicit migration code plus fixtures.
