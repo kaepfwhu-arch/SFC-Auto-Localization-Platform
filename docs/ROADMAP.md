@@ -88,7 +88,8 @@ Acceptance: a synthetic target passes all static gates and produces a reproducib
 - [ ] Add Snes9x PPU-register capture and automated raw framebuffer/VRAM comparisons.
 - [x] Compare baseline and candidate only when project/source-ROM provenance, scene, emulator/core identity and exact input route match.
 - [x] Add pixel-level screenshot difference metrics and private diff-PNG output.
-- [ ] Record complete emulator-settings fingerprints so baseline/candidate rendering options can be proven identical.
+- [x] Add optional operator-supplied settings-file SHA-256 fingerprints and require a matching fingerprint for complete baseline/candidate comparisons.
+- [ ] Capture and verify effective runtime emulator settings, rather than only hashing an operator-selected settings snapshot.
 - [ ] Separate automated pixel/VRAM checks from human legibility review.
 - [ ] Generate acceptance report and release manifest.
 
