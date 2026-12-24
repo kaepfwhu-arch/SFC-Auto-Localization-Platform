@@ -295,6 +295,7 @@ def capture_snes9x_stable_retro(
                 "version": core_version,
                 "core_name": core_name,
                 "core_version": core_version,
+                "core_sha256": core_sha,
             },
             "input_route": route_manifest,
             "artifacts": artifacts,
