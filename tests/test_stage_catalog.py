@@ -182,6 +182,23 @@ class StageCatalogTests(unittest.TestCase):
                 "tool": {"name": "synthetic-emulator", "version": "1.0"},
                 "created_at": "2026-12-24T06:00:00Z",
                 "artifact_hashes": {"synthetic-capture.png": "b" * 64},
+                "capture": {
+                    "schema_version": 1,
+                    "tested_rom_sha256": "a" * 64,
+                    "captured_at": "2026-12-24T06:00:00Z",
+                    "scene_id": "synthetic-runtime-scene",
+                    "emulator": {"name": "Mesen2", "version": "2.1.1"},
+                    "input_route": {
+                        "route_id": "synthetic-power-on",
+                        "initial_state": "power_on",
+                        "events": [],
+                    },
+                    "artifacts": [{
+                        "kind": "screenshot",
+                        "path": "synthetic-capture.png",
+                        "sha256": "b" * 64,
+                    }],
+                },
             })
             with self.assertRaisesRegex(ProjectStoreError, "must be confirmed"):
                 store.transition(
