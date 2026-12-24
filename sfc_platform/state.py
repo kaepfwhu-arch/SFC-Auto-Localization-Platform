@@ -42,6 +42,7 @@ _ALLOWED_TRANSITIONS: dict[str, frozenset[str]] = {
     "failed": frozenset({"ready"}),
     "skipped": frozenset({"ready", "not_implemented"}),
     "not_implemented": frozenset({"ready"}),
+    "invalidated": frozenset({"ready"}),
     "done": frozenset(),
 }
 
@@ -131,8 +132,8 @@ def transition_stage(
 ) -> dict[str, Any]:
     """Return a validated new state after one permitted status transition.
 
-    A completed stage is immutable in this first version. Re-running it requires
-    a future explicit invalidation/attempt-history operation, not a silent reset.
+    Completed stages remain immutable. A separate, explicitly confirmed
+    invalidation operation records the reason and invalidates dependent stages.
     """
     _validate(state, _load_schema(STATE_SCHEMA), "current stage state")
     if not isinstance(stage_id, str) or not _STAGE_ID_RE.fullmatch(stage_id):
@@ -176,6 +177,11 @@ def transition_stage(
         raise ProjectStoreError("evidence_ids must be unique, non-empty strings")
 
     at = _timestamp(occurred_at)
+    attempts = copy.deepcopy(current_record.get("attempts", [])) if current_record else []
+    invalidation_events = (
+        copy.deepcopy(current_record.get("invalidation_events", []))
+        if current_record else []
+    )
     if next_status == "running":
         started_at = at
         completed_at = None
@@ -185,6 +191,20 @@ def transition_stage(
     else:
         started_at = current_record.get("started_at") if current_record else None
         completed_at = at
+
+    if current_status == "running" and next_status not in {"ready", "running"}:
+        attempts.append({
+            "attempt": len(attempts) + 1,
+            "status": next_status,
+            "engine_commit": engine_commit,
+            "started_at": current_record.get("started_at"),
+            "completed_at": at,
+            "command": current_record.get("command", ""),
+            "input_hashes": current_record.get("input_hashes", {}),
+            "output_hashes": normalized_outputs,
+            "evidence_ids": list(evidence_ids),
+            "notes": list(notes),
+        })
 
     record = {
         "status": next_status,
@@ -196,7 +216,13 @@ def transition_stage(
         "output_hashes": normalized_outputs,
         "evidence_ids": list(evidence_ids),
         "notes": list(notes),
+        "attempts": attempts,
+        "invalidation_events": invalidation_events,
     }
+    if next_status != "ready" and current_record:
+        for field in ("invalidated_at", "invalidation_reason"):
+            if field in current_record:
+                record[field] = current_record[field]
     result = copy.deepcopy(state)
     result["stages"][stage_id] = record
     result["updated_at"] = at
@@ -335,6 +361,87 @@ class ProjectStore:
         state = self._read(path)
         _validate(state, _load_schema(STATE_SCHEMA), "stored stage state")
         return state
+
+    def invalidate_stage(
+        self,
+        game_id: str,
+        *,
+        stage_id: str,
+        reason: str,
+        confirmed: bool,
+        occurred_at: str | None = None,
+    ) -> dict[str, Any]:
+        """Invalidate one stage and every recorded downstream dependent stage."""
+        if confirmed is not True:
+            raise ProjectStoreError("stage invalidation requires explicit confirmation")
+        if not isinstance(reason, str) or not reason.strip():
+            raise ProjectStoreError("invalidation reason must be a non-empty string")
+
+        state = self.get_state(game_id)
+        catalog = self.get_stage_catalog(game_id)
+        by_id = {stage["id"]: stage for stage in catalog["stages"]}
+        if stage_id not in by_id:
+            raise ProjectStoreError(f"unknown stage ID for pinned engine: {stage_id}")
+
+        affected = {stage_id}
+        changed = True
+        while changed:
+            changed = False
+            for item in catalog["stages"]:
+                if item["id"] not in affected and set(item["requires"]) & affected:
+                    affected.add(item["id"])
+                    changed = True
+
+        at = _timestamp(occurred_at)
+        clean_reason = reason.strip()
+        updated = copy.deepcopy(state)
+        invalidated_ids = []
+        for affected_id in sorted(affected):
+            current = updated["stages"].get(affected_id)
+            if not current or current["status"] in {"pending", "invalidated"}:
+                continue
+            record = copy.deepcopy(current)
+            attempts = copy.deepcopy(record.get("attempts", []))
+            note = f"Invalidated by explicit upstream-change review: {clean_reason}"
+            if record["status"] == "running":
+                attempts.append({
+                    "attempt": len(attempts) + 1,
+                    "status": "invalidated",
+                    "engine_commit": record["engine_commit"],
+                    "started_at": record.get("started_at"),
+                    "completed_at": at,
+                    "command": record.get("command", ""),
+                    "input_hashes": record.get("input_hashes", {}),
+                    "output_hashes": record.get("output_hashes", {}),
+                    "evidence_ids": record.get("evidence_ids", []),
+                    "notes": list(record.get("notes", [])) + [note],
+                })
+            events = copy.deepcopy(record.get("invalidation_events", []))
+            events.append({"occurred_at": at, "reason": clean_reason})
+            record.update({
+                "status": "invalidated",
+                "started_at": None,
+                "completed_at": at,
+                "attempts": attempts,
+                "invalidation_events": events,
+                "invalidated_at": at,
+                "invalidation_reason": clean_reason,
+                "notes": list(record.get("notes", [])) + [note],
+            })
+            updated["stages"][affected_id] = record
+            invalidated_ids.append(affected_id)
+
+        if not invalidated_ids:
+            raise ProjectStoreError("no recorded stages were eligible for invalidation")
+        updated["updated_at"] = at
+        _validate(updated, _load_schema(STATE_SCHEMA), "invalidated stage state")
+        self._atomic_write(self._project_dir(game_id) / "state.json", updated)
+        return {
+            "game_id": game_id,
+            "invalidated_stage_ids": invalidated_ids,
+            "reason": clean_reason,
+            "updated_at": at,
+        }
 
     def transition(
         self,
