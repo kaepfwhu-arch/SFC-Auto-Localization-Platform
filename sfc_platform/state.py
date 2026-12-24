@@ -149,7 +149,7 @@ def transition_stage(
     normalized_outputs = _hash_map(output_hashes, "output_hashes")
 
     if normalized_inputs.get("source_rom") not in (None, old_source_hash):
-        raise ProjectStoreError("stage input source_rom hash differs from registered project ROM")
+        raise ProjectStoreError("stage input source_rom hash differs from registered project ROM SHA-256")
     if next_status in {"running", "done"} and normalized_inputs.get("source_rom") != old_source_hash:
         raise ProjectStoreError(f"{next_status} stage must record the registered source_rom SHA-256")
 
