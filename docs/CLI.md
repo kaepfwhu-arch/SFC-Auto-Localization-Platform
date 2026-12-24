@@ -195,7 +195,7 @@ python -m sfc_platform capture-snes9x-stable-retro \
   --artifact-root ./private/captures/snes9x-scene-001
 ~~~
 
-Use `--route-json` with the same route JSON shape and `--allow-controller-input` to replay a route. This Stable-Retro adapter currently does **not** capture raw VRAM/PPU memory; its runtime report explicitly marks that data as unavailable. Do not treat its screenshot as VRAM evidence.
+Use `--route-json` with the same route JSON shape and `--allow-controller-input` to replay a route. The runner reads the standard libretro `RETRO_MEMORY_VIDEO_RAM` region (memory ID 3) from the active Snes9x core through `retro_get_memory_data` and `retro_get_memory_size`. It accepts only an exact 65,536-byte result and writes it as `vram.bin`; if the core does not export the functions or reports a different size, the runtime report marks VRAM as unavailable and no VRAM artifact is created. PPU registers/state are not yet captured by this adapter.
 
 ### Shared intake and review
 
