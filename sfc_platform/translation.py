@@ -193,8 +193,8 @@ def validate_translation_result(
             problems.append(f"control-code-order-mismatch:{item_id}")
 
         max_cells = source_item.get("max_cells")
-        if max_cells is not None:
-            normalized = _CONTROL_TOKEN.sub("", zh).replace("<LF>", "\n")
+        if max_cells:
+            normalized = _CONTROL_TOKEN.sub("", zh.replace("<LF>", "\n"))
             for line_number, line in enumerate(normalized.split("\n"), 1):
                 width = sum(_cell_width(char) for char in line)
                 if width > max_cells:
@@ -221,6 +221,8 @@ def validate_translation_result(
         if not engine_problems:
             status = engine_validation.get("status") if isinstance(engine_validation, dict) else "missing"
             problems.append(f"engine-validation:{status}")
+    elif engine_validation.get("accepted") != translations:
+        problems.append("engine-accepted-result-mismatch")
 
     # Stable deterministic ordering makes CI reports and handoffs reproducible.
     problems = sorted(set(problems))
