@@ -91,7 +91,8 @@ Acceptance: a synthetic target passes all static gates and produces a reproducib
 - [x] Add optional operator-supplied settings-file SHA-256 fingerprints and require a matching fingerprint for complete baseline/candidate comparisons.
 - [ ] Capture and verify effective runtime emulator settings, rather than only hashing an operator-selected settings snapshot.
 - [ ] Separate automated pixel/VRAM checks from human legibility review.
-- [ ] Generate acceptance report and release manifest.
+- [x] Generate a private human-review acceptance report bound to the exact comparison-report SHA-256; acceptance requires screenshot, VRAM and Traditional Chinese text-legibility checks all passed.
+- [ ] Generate a release manifest after acceptance and BPS verification.
 
 Acceptance: runtime verification is tied to the exact candidate hash; missing emulator or scene evidence remains skipped/unverified.
 
