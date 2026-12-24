@@ -29,9 +29,9 @@ Acceptance: initial manifest/state/evidence structures are schema-validated usin
 - [x] Add CI contract tests using a generated synthetic LoROM; verify identify/analyze, state retrieval and source ROM hash immutability.
 - [x] Test missing Asar, Flips and Mesen Agent discovery; assert emulator acceptance remains `skipped` when the emulator is unavailable.
 - [x] Test translation batch export, control-code validation, and BPS source/patch/target hash verification through the pinned engine.
-- [ ] Add isolated failure-path tests for optional font libraries and Python interpreter availability.
+- [x] Add isolated failure-path tests for missing optional font libraries and a missing Python interpreter.
 
-Acceptance: the platform can inspect and run a synthetic project through the pinned adapter, preserve truthful stage statuses and output hashes, and prove that the source ROM bytes remain unchanged. Optional font-library and missing-interpreter failure-path coverage remains open.
+Acceptance: the platform can inspect and run a synthetic project through the pinned adapter, preserve truthful stage statuses and output hashes, and prove that the source ROM bytes remain unchanged. The pinned adapter's optional-font and missing-interpreter failure paths have synthetic CI coverage.
 
 ## Phase 3 — Translation gateway
 
@@ -40,7 +40,9 @@ Acceptance: the platform can inspect and run a synthetic project through the pin
 - [x] Validate expected, missing, duplicate and unknown IDs; reject empty results and stale job metadata.
 - [x] Reuse the pinned engine's control-code validation and add gateway checks for per-line max_cells and job glossary terms.
 - [x] Add a stable, deterministic validation report with its own JSON Schema and sorted problem codes.
-- [ ] Add schema migration/version compatibility tests for future envelope versions.
+- [x] Test strict schema-version typing, acceptance of version 1, and rejection of unknown job/result versions.
+- [x] Add CLI commands to package engine exports and validate returned translation envelopes with deterministic reports.
+- [ ] Implement explicit data migrations only when a version 2 schema is designed.
 - [ ] Complete project-wide Taiwan usage, terminology and target-table byte-budget acceptance through the existing terminology/build gates.
 - [ ] Add optional provider integrations only after explicit provider selection and secret configuration.
 
@@ -87,4 +89,4 @@ Acceptance: every task is auditable, resumable, cancellable and cannot approve o
 
 ## Immediate next task
 
-Complete the remaining font/interpreter failure-path checks and schema-version compatibility tests, then connect the translation gateway to an explicitly selected provider only if authorized. The platform remains an orchestration layer; it must not claim direct AI model execution without an explicitly configured provider.
+Design version 2 only when a concrete format change requires it; next implement the private project registration/state-transition layer and keep provider integration behind explicit user-selected configuration. The platform remains an orchestration layer; it must not claim direct AI model execution without an explicitly configured provider.
