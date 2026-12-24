@@ -118,6 +118,7 @@ def capture_snes9x_stable_retro(
     artifact_root: str | Path,
     route: dict[str, Any] | None = None,
     allow_controller_input: bool = False,
+    settings_file: str | Path | None = None,
     stable_retro_module=None,
     numpy_module=None,
     image_module=None,
@@ -145,6 +146,18 @@ def capture_snes9x_stable_retro(
         raise Snes9xCaptureError("artifact_root must be a new or empty directory")
     root.mkdir(parents=True, exist_ok=True)
     tested_sha = sha256_file(rom_path)
+    settings_sha = None
+    if settings_file is not None:
+        settings_input = Path(settings_file).expanduser()
+        if settings_input.is_symlink():
+            raise Snes9xCaptureError("settings file must not be a symbolic link")
+        try:
+            settings_path = settings_input.resolve(strict=True)
+        except OSError as exc:
+            raise Snes9xCaptureError(f"settings file does not exist: {settings_input}: {exc}") from exc
+        if not settings_path.is_file():
+            raise Snes9xCaptureError("settings file is not a regular file")
+        settings_sha = sha256_file(settings_path)
 
     route_manifest, frame_total = _route_record(route)
     if route_manifest["events"] and not allow_controller_input:
@@ -296,6 +309,7 @@ def capture_snes9x_stable_retro(
                 "core_name": core_name,
                 "core_version": core_version,
                 "core_sha256": core_sha,
+                **({"settings_sha256": settings_sha} if settings_sha else {}),
             },
             "input_route": route_manifest,
             "artifacts": artifacts,
