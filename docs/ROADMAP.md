@@ -87,7 +87,8 @@ Acceptance: a synthetic target passes all static gates and produces a reproducib
 - [x] Add a dedicated GitHub Actions smoke job that boots a synthetic SNES ROM on the real Stable-Retro 1.0.2/Snes9x core and verifies the framebuffer plus the 64 KiB libretro VRAM export.
 - [ ] Add Snes9x PPU-register capture and automated raw framebuffer/VRAM comparisons.
 - [x] Compare baseline and candidate only when project/source-ROM provenance, scene, emulator/core identity and exact input route match.
-- [ ] Record complete emulator-settings fingerprints and add pixel-level screenshot diff images.
+- [x] Add pixel-level screenshot difference metrics and private diff-PNG output.
+- [ ] Record complete emulator-settings fingerprints so baseline/candidate rendering options can be proven identical.
 - [ ] Separate automated pixel/VRAM checks from human legibility review.
 - [ ] Generate acceptance report and release manifest.
 
