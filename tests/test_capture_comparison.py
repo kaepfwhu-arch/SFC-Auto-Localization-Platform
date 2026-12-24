@@ -47,6 +47,7 @@ def capture_manifest(capture_id, tested_sha, artifacts, *, route_id="power-on-ti
         "emulator": {
             "name": "Mesen2",
             "version": "2.1.1",
+            "settings_sha256": "f" * 64,
         },
         "input_route": {
             "route_id": route_id,
@@ -173,6 +174,21 @@ class CaptureComparisonTests(unittest.TestCase):
         self.write_manifests()
         with self.assertRaisesRegex(CaptureComparisonError, "emulator_identity"):
             self.compare()
+
+    def test_different_settings_fingerprint_blocks_comparison(self):
+        self.candidate["emulator"]["settings_sha256"] = "e" * 64
+        self.write_manifests()
+        with self.assertRaisesRegex(CaptureComparisonError, "settings_fingerprint"):
+            self.compare()
+
+    def test_missing_settings_fingerprint_returns_partial(self):
+        self.baseline["emulator"].pop("settings_sha256")
+        self.candidate["emulator"].pop("settings_sha256")
+        self.write_manifests()
+        report = self.compare()
+        self.assertEqual(report["status"], "partial")
+        self.assertEqual(report["compatibility"]["settings_fingerprint"], "not_recorded")
+        self.assertEqual(report["vram"]["status"], "compared")
 
     def test_different_snes9x_core_binary_hash_blocks_comparison(self):
         identity = {
