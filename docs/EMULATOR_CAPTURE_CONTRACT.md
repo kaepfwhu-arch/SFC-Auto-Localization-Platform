@@ -71,6 +71,14 @@ The report retains screenshot artifact hashes and also decodes both PNGs to comp
 
 The optional `settings_sha256` is computed from an operator-selected private settings file; neither the path nor file content is stored in the manifest. Matching hashes prove the selected file bytes match, but do not independently prove that the emulator loaded or applied every option in that file. Full effective runtime-settings capture and Snes9x PPU-register capture remain future work. Pixel and VRAM differences do not infer whether the game renders or reads correctly; a reviewer still needs to inspect the actual private captures.
 
+## Human acceptance record
+
+A technical comparison report is not an acceptance decision. The platform provides `prepare-acceptance-report` to create a private `pending_review` record bound to the exact comparison-report SHA-256. If the technical comparison is partial (for example, missing VRAM or settings fingerprint), the report is `blocked`.
+
+A human reviewer uses `review-acceptance-report` only after opening the private baseline/candidate screenshots, the diff image and VRAM dumps, and checking Traditional Chinese text legibility. An `accepted` decision requires screenshot review, VRAM review and text-legibility review all explicitly marked `passed`. A `rejected` decision requires at least one failed check. If the source comparison JSON changes after preparation, its SHA-256 no longer matches and the review is rejected.
+
+The acceptance record stores the reviewer, timestamp, three review outcomes and notes. It does not contain screenshot or ROM bytes, and it does not automatically inspect visual evidence. A release manifest remains a separate future gate and must not be generated from a pending, blocked or rejected acceptance record.
+
 ## Verification boundary and known gaps
 
 The Mesen2-Diz and Stable-Retro runners are local execution tools, not proof that a real game passed acceptance. Intake verifies files and provenance values; it cannot independently prove that a claimed scene was displayed or that a user-supplied route accurately describes the actions performed. The Mesen runner gets runtime state from the attached emulator; the Stable-Retro runner gets a framebuffer, core identity and a 64 KiB VRAM block when the core exposes the standard memory API.
