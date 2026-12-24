@@ -197,6 +197,23 @@ python -m sfc_platform capture-snes9x-stable-retro \
 
 Use `--route-json` with the same route JSON shape and `--allow-controller-input` to replay a route. The runner reads the standard libretro `RETRO_MEMORY_VIDEO_RAM` region (memory ID 3) from the active Snes9x core through `retro_get_memory_data` and `retro_get_memory_size`. It accepts only an exact 65,536-byte result and writes it as `vram.bin`; if the core does not export the functions or reports a different size, the runtime report marks VRAM as unavailable and no VRAM artifact is created. PPU registers/state are not yet captured by this adapter.
 
+### Compare baseline and candidate captures
+
+After both captures have been reviewed or staged privately, compare them with the same recorded scene and route:
+
+~~~bash
+python -m sfc_platform compare-captures \
+  --baseline-manifest ./private/captures/baseline/capture.json \
+  --baseline-artifact-root ./private/captures/baseline \
+  --candidate-manifest ./private/captures/candidate/capture.json \
+  --candidate-artifact-root ./private/captures/candidate \
+  --report ./private/reports/title-screen-comparison.json
+~~~
+
+The comparator rejects captures with different project IDs, registered source-ROM hashes, scene IDs, emulator/core identity or input routes. Different `tested_rom_sha256` values are expected when comparing an original baseline with a candidate build. Screenshot comparison currently checks file SHA-256 equality only; it does not claim pixel-level visual comparison. When both captures contain exactly 64 KiB VRAM artifacts, the report includes differing-byte counts and contiguous offset ranges. A comparison without VRAM on both sides is written as `partial` and exits with code 3; a complete VRAM comparison exits 0.
+
+Capture schema v1 does not yet record a full emulator-settings fingerprint. The report explicitly marks settings as `not_recorded`; identical version/core and route do not prove that every rendering option matched. Treat the report as a technical diff, not automatic game acceptance. Human screenshot and VRAM review remains required.
+
 ### Shared intake and review
 
 Both runner commands hash files in place, write artifacts only under the requested local directory, create a `capture.json` manifest, and register a private `candidate` evidence record. They do not upload or commit ROMs, screenshots, save states or dumps. Artifact directories must be new or empty.
