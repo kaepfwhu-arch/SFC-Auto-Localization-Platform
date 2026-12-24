@@ -6,6 +6,7 @@ writes ROM bytes. Use a private directory outside the public Git repository.
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import os
 import re
@@ -15,10 +16,18 @@ from typing import Any
 
 from jsonschema import Draft202012Validator, FormatChecker
 
+from .stages import (
+    StageCatalogError,
+    dependencies_ready,
+    normalize_stage_catalog,
+    validate_catalog_schema,
+)
+
 
 ROOT = Path(__file__).resolve().parents[1]
 PROJECT_SCHEMA = ROOT / "schemas" / "project.schema.json"
 STATE_SCHEMA = ROOT / "schemas" / "stage-state.schema.json"
+STAGE_CATALOG_SCHEMA = ROOT / "schemas" / "stage-catalog.schema.json"
 
 _HASH_RE = re.compile(r"^[0-9a-f]{64}$")
 _COMMIT_RE = re.compile(r"^[0-9a-f]{40}$")
@@ -261,6 +270,60 @@ class ProjectStore:
         self._atomic_write(state_path, state)
         return normalized
 
+    def register_stage_catalog(
+        self,
+        game_id: str,
+        engine_response: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Persist the exact stage catalog returned by the project-pinned engine."""
+        project = self.get_project(game_id)
+        try:
+            catalog = normalize_stage_catalog(project, engine_response)
+            validate_catalog_schema(catalog, _load_schema(STAGE_CATALOG_SCHEMA))
+        except StageCatalogError as exc:
+            raise ProjectStoreError(str(exc)) from exc
+
+        path = self._project_dir(game_id) / "stage-catalog.json"
+        if path.exists():
+            existing = self.get_stage_catalog(game_id)
+            if existing != catalog:
+                raise ProjectStoreError(
+                    "a different stage catalog is already registered for this engine pin; "
+                    "update the project engine commit explicitly before replacing it"
+                )
+            return existing
+        self._atomic_write(path, catalog)
+        return catalog
+
+    def get_stage_catalog(self, game_id: str) -> dict[str, Any]:
+        project = self.get_project(game_id)
+        path = self._project_dir(game_id) / "stage-catalog.json"
+        catalog = self._read(path)
+        try:
+            validate_catalog_schema(catalog, _load_schema(STAGE_CATALOG_SCHEMA))
+        except StageCatalogError as exc:
+            raise ProjectStoreError(str(exc)) from exc
+
+        digest_payload = {
+            "schema_version": catalog["schema_version"],
+            "engine": catalog["engine"],
+            "stages": catalog["stages"],
+        }
+        canonical = json.dumps(
+            digest_payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+        ).encode("utf-8")
+        actual_sha = hashlib.sha256(canonical).hexdigest()
+        if actual_sha != catalog["catalog_sha256"]:
+            raise ProjectStoreError("stored stage catalog SHA-256 mismatch")
+        if catalog["engine"]["repository"] != project["engine"]["repository"]:
+            raise ProjectStoreError("stored stage catalog repository differs from project engine pin")
+        if catalog["engine"]["commit"] != project["engine"]["commit"]:
+            raise ProjectStoreError("stored stage catalog commit differs from project engine pin")
+        expected_name = project["engine"].get("engine_name", "sfcloc")
+        if catalog["engine"]["name"] != expected_name:
+            raise ProjectStoreError("stored stage catalog engine name differs from project engine pin")
+        return catalog
+
     def get_project(self, game_id: str) -> dict[str, Any]:
         path = self._project_dir(game_id) / "project.json"
         project = self._read(path)
@@ -291,6 +354,19 @@ class ProjectStore:
         if engine_commit != project["engine"]["commit"]:
             raise ProjectStoreError("stage engine_commit differs from the project-pinned engine commit")
         state = self.get_state(game_id)
+        catalog = self.get_stage_catalog(game_id)
+        catalog_stage_ids = {stage["id"] for stage in catalog["stages"]}
+        if stage_id not in catalog_stage_ids:
+            raise ProjectStoreError(f"unknown stage ID for pinned engine: {stage_id}")
+        if next_status in {"ready", "running", "done"}:
+            try:
+                ready, missing = dependencies_ready(catalog, state, stage_id)
+            except StageCatalogError as exc:
+                raise ProjectStoreError(str(exc)) from exc
+            if not ready:
+                raise ProjectStoreError(
+                    f"stage {stage_id} requires done prerequisites: {', '.join(missing)}"
+                )
         updated = transition_stage(
             state,
             stage_id=stage_id,
