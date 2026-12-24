@@ -77,7 +77,7 @@ class Mesen2DizIPC:
                 wintypes.LPVOID, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE,
             ]
             kernel32.CreateFileW.restype = wintypes.HANDLE
-            path = r"\\.\pipe\\" + self.pipe_name
+            path = r"\\.\pipe" + "\\" + self.pipe_name
             self.pipe_path = path
             while time.monotonic() < deadline:
                 handle = kernel32.CreateFileW(
@@ -115,7 +115,7 @@ class Mesen2DizIPC:
             raise RuntimeError("Mesen2-Diz IPC is not connected")
         payload = json.dumps(
             {"command": name, **arguments}, separators=(",", ":")
-        ).encode("utf-8") + b"\\n"
+        ).encode("utf-8") + b"\n"
         self.stream.write(payload)
         line = self.stream.readline()
         if not line:
@@ -136,7 +136,7 @@ class Mesen2DizIPC:
 
 def _write_json(path: Path, value: Any) -> str:
     path.write_text(
-        json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True) + "\\n",
+        json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
         encoding="utf-8",
     )
     return sha256_file(path)
@@ -293,6 +293,17 @@ def capture_mesen2_diz(
                 controller_may_be_held = False
                 frame_cursor = event["frame"] + event["duration_frames"]
 
+        for filename, payload in [
+            ("ipc-info.json", ipc_info),
+            ("rom-info.json", rom_info),
+            ("emulator-status.json", status),
+        ]:
+            digest = _write_json(root / filename, payload)
+            artifacts.append({
+                "kind": "other", "path": filename, "sha256": digest,
+                "description": "Mesen2-Diz connection/ROM identity metadata",
+            })
+
         screenshot = root / "screenshot.png"
         _success(
             client.command("takeScreenshot", path=str(screenshot)),
@@ -348,16 +359,14 @@ def capture_mesen2_diz(
             "artifacts": artifacts,
             "notes": [
                 "The runner did not load or modify the ROM.",
-                "The runner did not write emulated memory, CPU registers, cheats, or persistent save data.",
+                "The runner sent no direct emulated-memory, CPU-register, cheat, or SRAM-write commands.",
+                "Controller replay can trigger the game's own save logic; use isolated save data when replay is enabled.",
                 "Controller input replay was " + ("enabled by explicit approval." if route_record["events"] else "not requested."),
                 "The emulator state was restored to its prior running/paused mode after capture.",
             ],
         }
         manifest_path = root / "capture.json"
         _write_json(manifest_path, manifest)
-        manifest["ipc_info"] = ipc_info
-        manifest["rom_info"] = rom_info
-        manifest["emulator_status_before_capture"] = status
         return {
             "manifest_path": str(manifest_path),
             "artifact_root": str(root.resolve()),
