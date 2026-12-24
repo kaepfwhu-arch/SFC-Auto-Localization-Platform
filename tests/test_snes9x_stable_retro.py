@@ -215,7 +215,7 @@ class StableRetroCaptureTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
-    def run_capture(self, route=None, allow=False):
+    def run_capture(self, route=None, allow=False, settings_file=None):
         return capture_snes9x_stable_retro(
             tested_rom_path=self.tested_rom,
             source_rom_sha256=self.source_sha,
@@ -225,6 +225,7 @@ class StableRetroCaptureTests(unittest.TestCase):
             artifact_root=self.root / "capture-output",
             route=route,
             allow_controller_input=allow,
+            settings_file=settings_file,
             stable_retro_module=self.stable,
             numpy_module=FakeNumpy(),
             image_module=FakeImageModule(),
@@ -261,6 +262,25 @@ class StableRetroCaptureTests(unittest.TestCase):
         self.assertEqual(evidence["status"], "candidate")
         self.assertEqual(evidence["capture"]["emulator"]["name"], "Snes9x")
         self.assertIn("vram.bin", evidence["artifact_hashes"])
+
+    def test_settings_file_sha256_is_included_in_snes9x_emulator_identity(self):
+        settings = self.root / "snes9x-settings.cfg"
+        settings.write_text("video_filter = none\\nregion = auto\\n", encoding="utf-8")
+        captured = self.run_capture(settings_file=settings)
+        manifest = _load_capture_manifest(captured["manifest_path"])
+        self.assertEqual(
+            manifest["emulator"]["settings_sha256"],
+            sha(settings.read_bytes()),
+        )
+        self.assertNotIn(str(settings), json.dumps(manifest))
+
+    def test_settings_file_symlink_is_rejected(self):
+        settings = self.root / "settings.cfg"
+        settings.write_text("{}", encoding="utf-8")
+        link = self.root / "settings-link.cfg"
+        link.symlink_to(settings)
+        with self.assertRaisesRegex(Snes9xCaptureError, "settings file must not be a symbolic link"):
+            self.run_capture(settings_file=link)
 
     def test_route_replay_requires_opt_in_and_maps_core_buttons(self):
         route = {
