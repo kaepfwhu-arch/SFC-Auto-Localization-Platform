@@ -245,12 +245,22 @@ def _execute_stage(args: argparse.Namespace) -> int:
     if crc32.lower() != manifest["rom"]["crc32"].lower():
         raise CliInputError("ROM CRC32 does not match the registered project manifest")
 
+    configured_workspace = Path(manifest["workspace"]).expanduser()
+    if not configured_workspace.is_absolute():
+        configured_workspace = Path.cwd() / configured_workspace
+    configured_workspace = configured_workspace.resolve()
+    requested_workspace = Path(args.workspace).expanduser().resolve()
+    if requested_workspace != configured_workspace:
+        raise CliInputError(
+            f"workspace path {requested_workspace} does not match project manifest {configured_workspace}"
+        )
+
     project = {
         "project_id": args.game_id,
         "source_rom_sha256": manifest["rom"]["sha256"].lower(),
         "game_dir": str(Path(args.game_dir).expanduser().resolve()),
         "rom_path": str(rom_path),
-        "workspace": str(Path(args.workspace).expanduser().resolve()),
+        "workspace": str(requested_workspace),
     }
     inspected = adapter.inspect_project(project)
     if inspected["status"] != "done":
