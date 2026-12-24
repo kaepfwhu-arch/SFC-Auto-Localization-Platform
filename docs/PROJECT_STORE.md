@@ -95,3 +95,9 @@ Evidence records are stored under the project's private evidence directory. The 
 New evidence must begin as candidate or hypothesis. Use the evidence CLI to review it as confirmed or rejected; both decisions require reviewer identity and timestamp. A confirmed claim is not inferred from a candidate scan. The store does not copy full ROMs, screenshots, save states or emulator dumps; keep large artifacts in a separately protected private artifact directory and record their SHA-256 values in artifact_hashes.
 
 A record tied to a different ROM hash is rejected. To analyze a different ROM revision, register a distinct project identity rather than mixing evidence from multiple source images.
+
+## Execute one pinned stage
+
+After registering the project and stage catalog, use execute-stage to run one stage through the exact project-pinned engine. Provide the private game configuration directory, original ROM path and private engine workspace explicitly. The command verifies manifest filename/size/CRC32/SHA-256/mapper, compares the live engine stage catalog to the registered catalog, checks prerequisites, executes one stage, and records its true outcome and output hashes.
+
+The original ROM remains the source input. Engine output and working copies belong in the private workspace. The adapter hashes the source before and after execution; a changed source hash is treated as failure. Execute stages one at a time so each completed result is recorded before a dependent stage is attempted.
