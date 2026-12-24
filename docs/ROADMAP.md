@@ -16,10 +16,10 @@ Acceptance: public repository contains generic code/docs only; no ROMs, extracte
 
 - [x] Define the initial versioned project manifest schema (game ID, ROM identity, mapper, language, engine pin, workspace path; table/font profiles will be added as configuration schemas evolve).
 - [x] Define stage-state and evidence-record schemas.
-- [ ] Add a template game project with synthetic data only.
+- [x] Add a synthetic project manifest fixture in the schema and project-store tests.
 - [x] Add synthetic schema contract tests for required fields, malformed hashes, unknown properties, status vocabulary and evidence address domains. (Unknown stage IDs and illegal transitions still need runtime validator tests.)
 
-Acceptance: initial manifest/state/evidence structures are schema-validated using synthetic metadata; runtime project registration and state-transition validation remain to be implemented.
+Acceptance: synthetic metadata can be registered in a private directory and stage states can be persisted only through validated transitions; no ROM bytes are copied or touched by the registry.
 
 ## Phase 2 — Engine adapter
 
@@ -42,6 +42,7 @@ Acceptance: the platform can inspect and run a synthetic project through the pin
 - [x] Add a stable, deterministic validation report with its own JSON Schema and sorted problem codes.
 - [x] Test strict schema-version typing, acceptance of version 1, and rejection of unknown job/result versions.
 - [x] Add CLI commands to package engine exports and validate returned translation envelopes with deterministic reports.
+- [x] Add CLI commands for private project registration and explicit stage-state transitions.
 - [ ] Implement explicit data migrations only when a version 2 schema is designed.
 - [ ] Complete project-wide Taiwan usage, terminology and target-table byte-budget acceptance through the existing terminology/build gates.
 - [ ] Add optional provider integrations only after explicit provider selection and secret configuration.
@@ -89,4 +90,4 @@ Acceptance: every task is auditable, resumable, cancellable and cannot approve o
 
 ## Immediate next task
 
-Design version 2 only when a concrete format change requires it; next implement the private project registration/state-transition layer and keep provider integration behind explicit user-selected configuration. The platform remains an orchestration layer; it must not claim direct AI model execution without an explicitly configured provider.
+Add project-level stage dependency validation so a stage can enter ready/running only after its declared prerequisites are done. Then add evidence-record storage and ensure every confirmed evidence record is bound to the registered source ROM hash. Keep provider integration behind explicit user-selected configuration. The platform remains an orchestration layer; it must not claim direct AI model execution without an explicitly configured provider.
