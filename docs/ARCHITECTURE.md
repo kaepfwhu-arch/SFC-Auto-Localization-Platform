@@ -12,7 +12,7 @@ Initial deployment target: a local-first Python application with a CLI and machi
 |---|---|---|
 | Project Registry | Create game projects; store ROM identity, mapper, language and project metadata | Store ROM bytes or copyrighted extracted content in the public platform repo |
 | Engine Adapter | Detect, pin and invoke a compatible `sfcloc` engine | Silently change engine versions or treat a missing tool as success |
-| Evidence Store | Index evidence files, source hashes, address domains, methods, tool versions and confidence | Promote byte-pattern guesses to confirmed facts |
+| Evidence Store | Store candidate/hypothesis records under a private project, bind them to the exact source ROM hash and require an explicit reviewer to confirm/reject | Promote byte-pattern guesses to confirmed facts |
 | Pipeline Orchestrator | Resolve stage dependencies, run one stage, persist status and output hashes | Mark a stage done merely because a command ran |
 | Translation Gateway | Export batches and validate returned translations, control codes, IDs and limits | Assume an external model was called when it was not |
 | Font/Charset Manager | Track glyph demand, source font, code allocation and font patch plan | Reuse protected tiles or assume every game uses the same tile format |
@@ -104,4 +104,4 @@ Use separate executor and reviewer roles for high-risk reverse engineering and R
 
 ## 8. Current limitations
 
-The platform now contains JSON Schema contracts, a pinned subprocess engine adapter, a versioned translation gateway/CLI, and a local metadata-only project store with explicit stage transitions. The project store does not verify ROM bytes; the engine adapter performs actual ROM hashing and inspection. The NextGen engine candidate still has explicit unimplemented areas, including automatic text location and compression detection. Translation batch generation is not the same as model execution. Emulator acceptance is game-specific and cannot be inferred from CI unit tests. This remains a local-first foundation, not end-to-end autonomous localization.
+The platform now contains JSON Schema contracts, a pinned subprocess engine adapter, a versioned translation gateway/CLI, a local metadata-only project store with explicit stage transitions, and a private evidence store with reviewed promotion. The project store does not verify ROM bytes; the engine adapter performs actual ROM hashing and inspection. The NextGen engine candidate still has explicit unimplemented areas, including automatic text location and compression detection. Translation batch generation is not the same as model execution. Emulator acceptance is game-specific and cannot be inferred from CI unit tests. This remains a local-first foundation, not end-to-end autonomous localization.
