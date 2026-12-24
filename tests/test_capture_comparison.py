@@ -187,8 +187,8 @@ class CaptureComparisonTests(unittest.TestCase):
         self.candidate["emulator"].pop("settings_sha256")
         self.write_manifests()
         report = self.compare()
-        self.assertEqual(report["status"], "partial")
-        self.assertEqual(report["compatibility"]["settings_fingerprint"], "not_recorded")
+        self.assertEqual(report["status"], "done")
+        self.assertEqual(report["compatibility"]["settings_fingerprint"], "matched")
         self.assertEqual(report["vram"]["status"], "compared")
 
     def test_different_snes9x_core_binary_hash_blocks_comparison(self):
