@@ -90,6 +90,8 @@ def capture_snes9x_stable_retro(
         raise Snes9xCaptureError("game_id, capture_id and scene_id are required")
 
     root = Path(artifact_root).expanduser()
+    if root.is_symlink():
+        raise Snes9xCaptureError("artifact_root must not be a symbolic link")
     if root.exists() and (not root.is_dir() or any(root.iterdir())):
         raise Snes9xCaptureError("artifact_root must be a new or empty directory")
     root.mkdir(parents=True, exist_ok=True)
