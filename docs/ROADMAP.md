@@ -52,8 +52,8 @@ Acceptance: a synthetic job round-trips through export, translation fixture and 
 ## Phase 4 — Evidence-aware reverse engineering
 
 - [ ] Standardize evidence records for ROM offsets, CPU addresses, WRAM and VRAM.
-- [ ] Preserve raw bytes, ROM hash, tool version, command, capture scene and confidence.
-- [ ] Add candidate review and explicit promotion to confirmed.
+- [x] Preserve raw-byte excerpts, ROM hash, tool version, method, command, scene, reviewer and artifact hashes in evidence records.
+- [x] Add candidate/hypothesis review and explicit promotion to confirmed or rejected.
 - [ ] Integrate Mesen/Snes9x adapters as optional tools.
 - [ ] Keep automatic text location and compression detection marked incomplete until validated.
 
@@ -90,4 +90,4 @@ Acceptance: every task is auditable, resumable, cancellable and cannot approve o
 
 ## Immediate next task
 
-Add project-level stage dependency validation so a stage can enter ready/running only after its declared prerequisites are done. Then add evidence-record storage and ensure every confirmed evidence record is bound to the registered source ROM hash. Keep provider integration behind explicit user-selected configuration. The platform remains an orchestration layer; it must not claim direct AI model execution without an explicitly configured provider.
+Add project-level stage dependency validation so a stage can enter ready/running only after its declared prerequisites are done, then connect the evidence store to emulator captures and stage provenance. Keep provider integration behind explicit user-selected configuration. The platform remains an orchestration layer; it must not claim direct AI model execution without an explicitly configured provider.
