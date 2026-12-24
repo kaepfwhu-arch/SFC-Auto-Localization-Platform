@@ -143,26 +143,76 @@ python -m sfc_platform execute-stage \
 The exact IDs are persisted in that stage's `evidence_ids` field and included in the execution summary. `transition-stage --evidence-id ...` applies the same reference checks. The `emulator` stage has an additional completion gate: it cannot be marked `done` without at least one confirmed evidence record containing a non-empty `artifact_hashes` map.
 
 Evidence artifact files (screenshots, VRAM/PPU dumps, input-route captures) remain in the private project area or another private artifact store. Store only their SHA-256 values and metadata in evidence records; this CLI does not capture emulator output, copy artifact binaries, or prove that a referenced file still exists. A reviewer must inspect the actual artifact before confirming the evidence.
-## Ingest Mesen 2 / Snes9x capture artifacts
+## Local Mesen2-Diz and Snes9x capture runners
 
-The platform accepts a versioned `schemas/emulator-capture.schema.json` manifest from a local capture workflow. It records the emulator/version (and optional libretro core), exact tested-ROM SHA-256, scene ID, deterministic input route, and typed artifact paths. Route events use frame numbers and held-button durations; events may not overlap.
+The platform provides two local capture adapters that emit the same versioned `schemas/emulator-capture.schema.json` manifest and feed the same private evidence intake. Run them on the computer that has the emulator/core and the private ROM files; GitHub Actions only tests the adapters with synthetic fixtures.
 
-First, keep the tested ROM and capture artifacts in private local storage. The manifest's `source_rom_sha256` must match the registered original project ROM, while `tested_rom_sha256` must match the exact ROM loaded by the emulator. This distinction lets a candidate build be tested without mislabeling it as the original source ROM.
+The manifest records the registered original `source_rom_sha256` separately from `tested_rom_sha256` (the exact ROM loaded by the emulator). It also records emulator/core version, scene ID, input route and typed artifact paths. Route events use frame numbers and held-button durations; events may not overlap.
 
-Example command:
+### Mesen2-Diz IPC runner
+
+Open Mesen2-Diz yourself and load the exact ROM file. The adapter connects to its IPC pipe, verifies the loaded ROM path against `--tested-rom`, then captures a screenshot, full 64 KiB VRAM, CPU/PPU state, BG/DMA state, timing, CGRAM, OAM and emulator/ROM identity metadata.
+
+~~~bash
+python -m sfc_platform capture-mesen2-diz \
+  --private-root "$HOME/sfc-localization-private/projects" \
+  --game-id my-game \
+  --tested-rom ./private/roms/candidate.sfc \
+  --source-rom-sha256 <registered-original-rom-sha256> \
+  --capture-id scene-001 \
+  --scene-id title-screen \
+  --emulator-version <installed-mesen2-diz-version> \
+  --artifact-root ./private/captures/scene-001 \
+  --pipe-name <mesen2-diz-pipe-name>
+~~~
+
+This default snapshot uses the currently loaded state and sends no controller input. To replay a route, prepare a private route JSON such as:
+
+~~~json
+{
+  "route_id": "title-screen",
+  "events": [
+    {"frame": 0, "buttons": ["start"], "duration_frames": 1},
+    {"frame": 60, "buttons": ["A"], "duration_frames": 2}
+  ]
+}
+~~~
+
+Add `--route-json ./private/routes/title-screen.json --allow-controller-input` to the command. Route replay is deliberately opt-in. It may advance the game or trigger in-game save logic, so use isolated save data and never use the only copy of a persistent save. The adapter restores the emulator's prior running/paused mode and releases controller input after replay.
+
+### Stable-Retro / Snes9x runner
+
+This runner starts a fresh Snes9x libretro session from the exact ROM path, replays an optional frame-indexed route and captures the final RGB framebuffer plus Stable-Retro/core version and core SHA-256 metadata. Install `stable-retro`, `numpy` and `Pillow` in the local Python environment first.
+
+~~~bash
+python -m sfc_platform capture-snes9x-stable-retro \
+  --private-root "$HOME/sfc-localization-private/projects" \
+  --game-id my-game \
+  --tested-rom ./private/roms/candidate.sfc \
+  --source-rom-sha256 <registered-original-rom-sha256> \
+  --capture-id snes9x-scene-001 \
+  --scene-id title-screen \
+  --artifact-root ./private/captures/snes9x-scene-001
+~~~
+
+Use `--route-json` with the same route JSON shape and `--allow-controller-input` to replay a route. This Stable-Retro adapter currently does **not** capture raw VRAM/PPU memory; its runtime report explicitly marks that data as unavailable. Do not treat its screenshot as VRAM evidence.
+
+### Shared intake and review
+
+Both runner commands hash files in place, write artifacts only under the requested local directory, create a `capture.json` manifest, and register a private `candidate` evidence record. They do not upload or commit ROMs, screenshots, save states or dumps. Artifact directories must be new or empty.
+
+If a capture was produced by another trusted local tool, the generic `ingest-capture` command remains available:
 
 ~~~bash
 python -m sfc_platform ingest-capture \
   --private-root "$HOME/sfc-localization-private/projects" \
-  --game-id synthetic-fixture \
-  --manifest ./private/captures/scene-001.capture.json \
+  --game-id my-game \
+  --manifest ./private/captures/scene-001/capture.json \
   --artifact-root ./private/captures/scene-001 \
   --tested-rom ./private/roms/candidate.sfc
 ~~~
 
-The intake checks the manifest schema, project/source-ROM identity, tested-ROM hash, route ordering, artifact path containment, symbolic-link traversal, and every artifact's SHA-256. A screenshot artifact is required. It then creates a **candidate** evidence record containing emulator/core metadata, route events and artifact hashes. A reviewer must inspect the actual files and explicitly confirm the evidence before it can be attached to a stage.
-
-Artifacts are hashed in place: the command does not launch Mesen 2 or Snes9x, copy files, or upload screenshots/VRAM/PPU dumps. The capture adapter that drives an emulator and writes these local files is still a separate, not-yet-implemented component. The manifest must be generated by that trusted local capture process; intake verifies file integrity and provenance fields, not whether the emulator truly displayed the claimed scene.
+The intake checks the manifest schema, source/tested-ROM hashes, route ordering, artifact path containment, symbolic-link traversal and every artifact SHA-256. At least one screenshot is mandatory. A human reviewer must inspect the actual private files and explicitly confirm the candidate before it can be attached to a stage. Intake verifies file integrity and provenance fields; it cannot independently prove that a claimed scene was displayed or that a supplied manual route was genuinely replayed.
 
 ## Retry history and upstream invalidation
 
