@@ -31,3 +31,17 @@ jobs:
         env:
           SFCLOC_ENGINE_ROOT: .engine/sfc-localization-harness-ci
         run: python -m unittest discover -s tests -v
+
+  snes9x-live-core-smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Python for the pinned Stable-Retro runtime
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13.18"
+      - name: Install Stable-Retro and numerical runtime from PyPI
+        run: python -m pip install stable-retro==1.0.2 numpy
+      - name: Boot a synthetic SNES ROM and read VRAM from the real Snes9x core
+        run: python tests/test_snes9x_live_core_smoke.py
