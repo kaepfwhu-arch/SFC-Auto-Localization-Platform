@@ -20,7 +20,7 @@ The envelope excludes ROM bytes, local paths, emulator artifacts and private wor
 
 ## Result envelope
 
-A result must identify the exact job_id, project, batch and source ROM SHA-256. Each returned item contains only its stable ID and translated string. The result also carries the exact batch content hash, so an answer cannot be silently attached to a different task. See schemas/translation-result.schema.json.
+A result must identify the exact job_id, project, batch and source ROM SHA-256. Each returned item contains only its stable ID and translated string. The result also carries the exact batch content hash, so an answer cannot be silently attached to a different task. See schemas/translation-result.schema.json and schemas/translation-validation-report.schema.json.
 
 ## Validation gates
 
@@ -33,7 +33,7 @@ The platform gateway validates:
 - available per-line max_cells limits;
 - terms explicitly included in the job glossary.
 
-The gateway returns no accepted translations if any problem is found.
+The gateway returns no accepted translations if any problem is found. Its deterministic report is validated against schemas/translation-validation-report.schema.json; problem codes are deduplicated and sorted.
 
 The following checks remain authoritative in later engine stages rather than being guessed from UTF-8 text:
 
@@ -58,6 +58,7 @@ response = build_translation_result(job, [{"id": "message:001", "zh": "繁體中
 
 # engine_check comes from adapter.validate_translation_results(...)
 report = validate_translation_result(job, response, engine_check)
+# report is deterministic and carries accepted/problems/deferred_checks fields.
 ~~~
 
 No provider call occurs in these functions. A provider integration requires separate provider selection, explicit secret configuration and its own auditable call record.
