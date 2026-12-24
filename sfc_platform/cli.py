@@ -361,6 +361,24 @@ def _execute_stage(args: argparse.Namespace) -> int:
     return 2
 
 
+def _invalidate_stage(args: argparse.Namespace) -> int:
+    result = ProjectStore(args.private_root).invalidate_stage(
+        args.game_id,
+        stage_id=args.stage_id,
+        reason=args.reason,
+        confirmed=args.confirm,
+        occurred_at=args.occurred_at,
+    )
+    print(json.dumps({
+        "status": "invalidated",
+        "game_id": result["game_id"],
+        "invalidated_stage_ids": result["invalidated_stage_ids"],
+        "reason": result["reason"],
+        "updated_at": result["updated_at"],
+    }, ensure_ascii=False, sort_keys=True))
+    return 0
+
+
 def _transition_stage(args: argparse.Namespace) -> int:
     store = ProjectStore(args.private_root)
     input_hashes = _read_json(args.input_hashes) if args.input_hashes else None
@@ -450,6 +468,18 @@ def build_parser() -> argparse.ArgumentParser:
         help="Attach an existing confirmed evidence record; repeat for multiple IDs.",
     )
     execute.set_defaults(handler=_execute_stage)
+
+    invalidate = subparsers.add_parser(
+        "invalidate-stage",
+        help="Explicitly invalidate a stage and its recorded downstream dependents.",
+    )
+    invalidate.add_argument("--private-root", required=True)
+    invalidate.add_argument("--game-id", required=True)
+    invalidate.add_argument("--stage-id", required=True)
+    invalidate.add_argument("--reason", required=True, help="Why the upstream result is no longer valid.")
+    invalidate.add_argument("--confirm", action="store_true", required=True)
+    invalidate.add_argument("--occurred-at", help="Optional ISO-8601 timestamp with timezone.")
+    invalidate.set_defaults(handler=_invalidate_stage)
 
     transition = subparsers.add_parser(
         "transition-stage",
