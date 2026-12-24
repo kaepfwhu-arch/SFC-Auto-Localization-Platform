@@ -35,6 +35,28 @@ MANIFEST = {
     "workspace": "./private-workspace/synthetic-fixture",
 }
 
+STAGE_RESPONSE = {
+    "status": "done",
+    "engine": {
+        "name": "sfcloc",
+        "version": "0.1.0",
+        "repository": "sierbttoto/sfc-localization-harness-ci",
+        "commit": ENGINE_COMMIT,
+    },
+    "stages": [
+        {"id": "analyze", "requires": [], "description": "Synthetic analysis stage"},
+        {"id": "extract", "requires": [], "description": "Synthetic extraction stage"},
+        {"id": "identify", "requires": [], "description": "Synthetic identification stage"},
+        {"id": "locate_text", "requires": ["analyze"], "description": "Synthetic text location"},
+        {"id": "translate", "requires": ["extract"], "description": "Synthetic translation stage"},
+    ],
+}
+
+
+def register_project_with_catalog(store: ProjectStore) -> None:
+    store.register(MANIFEST)
+    store.register_stage_catalog(GAME_ID, STAGE_RESPONSE)
+
 
 class ProjectStoreTests(unittest.TestCase):
     def test_register_persists_metadata_only_and_is_idempotent(self):
@@ -79,7 +101,7 @@ class ProjectStoreTests(unittest.TestCase):
     def test_valid_stage_lifecycle_persists_hashes_and_timestamps(self):
         with tempfile.TemporaryDirectory() as temp:
             store = ProjectStore(Path(temp) / "projects")
-            store.register(MANIFEST)
+            register_project_with_catalog(store)
 
             ready = store.transition(
                 GAME_ID,
@@ -150,7 +172,7 @@ class ProjectStoreTests(unittest.TestCase):
     def test_retry_requires_return_to_ready_and_records_current_attempt(self):
         with tempfile.TemporaryDirectory() as temp:
             store = ProjectStore(Path(temp) / "projects")
-            store.register(MANIFEST)
+            register_project_with_catalog(store)
             store.transition(
                 GAME_ID, stage_id="extract", next_status="ready",
                 engine_commit=ENGINE_COMMIT, occurred_at="2026-12-24T01:00:00Z",
@@ -185,7 +207,7 @@ class ProjectStoreTests(unittest.TestCase):
     def test_transition_rejects_wrong_engine_or_source_rom_hash(self):
         with tempfile.TemporaryDirectory() as temp:
             store = ProjectStore(Path(temp) / "projects")
-            store.register(MANIFEST)
+            register_project_with_catalog(store)
             with self.assertRaisesRegex(ProjectStoreError, "engine_commit differs"):
                 store.transition(
                     GAME_ID, stage_id="analyze", next_status="ready",
@@ -203,6 +225,65 @@ class ProjectStoreTests(unittest.TestCase):
                     engine_commit=ENGINE_COMMIT,
                     input_hashes={"source_rom": "c" * 64},
                     occurred_at="2026-12-24T01:01:00Z",
+                )
+
+    def test_stage_dependencies_block_until_every_prerequisite_is_done(self):
+        with tempfile.TemporaryDirectory() as temp:
+            store = ProjectStore(Path(temp) / "projects")
+            register_project_with_catalog(store)
+
+            with self.assertRaisesRegex(ProjectStoreError, "requires done prerequisites: analyze"):
+                store.transition(
+                    GAME_ID,
+                    stage_id="locate_text",
+                    next_status="ready",
+                    engine_commit=ENGINE_COMMIT,
+                    occurred_at="2026-12-24T01:00:00Z",
+                )
+
+            store.transition(
+                GAME_ID,
+                stage_id="analyze",
+                next_status="ready",
+                engine_commit=ENGINE_COMMIT,
+                occurred_at="2026-12-24T01:01:00Z",
+            )
+            store.transition(
+                GAME_ID,
+                stage_id="analyze",
+                next_status="running",
+                engine_commit=ENGINE_COMMIT,
+                input_hashes={"source_rom": ROM_SHA},
+                occurred_at="2026-12-24T01:02:00Z",
+            )
+            store.transition(
+                GAME_ID,
+                stage_id="analyze",
+                next_status="done",
+                engine_commit=ENGINE_COMMIT,
+                input_hashes={"source_rom": ROM_SHA},
+                occurred_at="2026-12-24T01:03:00Z",
+            )
+            ready = store.transition(
+                GAME_ID,
+                stage_id="locate_text",
+                next_status="ready",
+                engine_commit=ENGINE_COMMIT,
+                occurred_at="2026-12-24T01:04:00Z",
+            )
+            self.assertEqual(ready["stages"]["locate_text"]["status"], "ready")
+
+    def test_stage_not_in_registered_catalog_is_rejected(self):
+        with tempfile.TemporaryDirectory() as temp:
+            store = ProjectStore(Path(temp) / "projects")
+            register_project_with_catalog(store)
+            with self.assertRaisesRegex(ProjectStoreError, "unknown stage ID for pinned engine"):
+                store.transition(
+                    GAME_ID,
+                    stage_id="invented_stage",
+                    next_status="ready",
+                    engine_commit=ENGINE_COMMIT,
+                    occurred_at="2026-12-24T01:00:00Z",
                 )
 
     def test_running_stage_requires_exact_source_rom_hash(self):
