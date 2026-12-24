@@ -56,3 +56,30 @@ The report is deterministic: problem codes are deduplicated and sorted. A failed
 ## Schema compatibility
 
 The CLI currently supports translation envelope schema version 1 only. It rejects unknown versions rather than attempting to parse them as version 1. No automatic migration between different envelope versions is implemented yet.
+
+
+## 3. Add and review evidence
+
+Prepare an evidence JSON record that matches schemas/evidence-record.schema.json and uses the registered project's game_id and exact source_rom_sha256.
+
+Add it as a candidate or hypothesis:
+
+~~~bash
+python -m sfc_platform add-evidence \
+  --private-root "$HOME/sfc-localization-private/projects" \
+  --game-id synthetic-fixture \
+  --record ./private/evidence-candidate.json
+~~~
+
+A candidate cannot be added directly as confirmed. Review it explicitly:
+
+~~~bash
+python -m sfc_platform review-evidence \
+  --private-root "$HOME/sfc-localization-private/projects" \
+  --game-id synthetic-fixture \
+  --evidence-id synthetic-text-read-001 \
+  --status confirmed \
+  --reviewed-by "reviewer-id"
+~~~
+
+The review command records the reviewer and timestamp. The store rejects evidence whose game ID or source ROM SHA-256 does not match the registered project. Confirmed/rejected records cannot be silently reviewed again.
