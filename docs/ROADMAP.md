@@ -53,14 +53,15 @@ Acceptance: a synthetic job round-trips through export, translation fixture and 
 
 ## Phase 4 — Evidence-aware reverse engineering
 
-- [ ] Standardize evidence records for ROM offsets, CPU addresses, WRAM and VRAM.
+- [x] Standardize evidence records for ROM offsets, CPU addresses, WRAM and VRAM.
 - [x] Preserve raw-byte excerpts, ROM hash, tool version, method, command, scene, reviewer and artifact hashes in evidence records.
 - [x] Add candidate/hypothesis review and explicit promotion to confirmed or rejected.
 - [x] Link only confirmed, same-project, same-source-ROM evidence IDs to stage provenance.
 - [x] Require confirmed artifact-hash evidence before marking the emulator stage done.
 - [x] Add a versioned emulator capture manifest for emulator/core versions, tested-ROM hash, scene, input route and typed artifacts.
 - [x] Add private capture intake with tested-ROM/artifact SHA-256 checks and path/symlink containment.
-- [ ] Integrate native Mesen 2/Snes9x automation to launch the emulator, run routes and produce capture files.
+- [x] Add local Mesen2-Diz IPC capture for screenshot, full VRAM, CPU/PPU/BG/DMA and timing state, with opt-in controller route replay.
+- [x] Add a Stable-Retro/Snes9x local runner for fresh-core framebuffer capture, route replay and core provenance; generic raw VRAM/PPU capture remains pending.
 - [ ] Keep automatic text location and compression detection marked incomplete until validated.
 
 Acceptance: candidate findings cannot silently become confirmed; stage evidence references must resolve to reviewed records bound to the exact source ROM hash; capture intake verifies the exact tested-ROM hash and every private artifact hash; emulator completion requires reviewed capture evidence. Raw screenshot and dump files remain private.
@@ -79,7 +80,8 @@ Acceptance: a synthetic target passes all static gates and produces a reproducib
 
 - [x] Define a versioned reproducible input-route and capture-manifest schema.
 - [x] Ingest local screenshots/runtime artifacts and record emulator/core version plus tested-ROM hash.
-- [ ] Implement Mesen 2/Snes9x execution adapters that actually capture screenshots/runtime state.
+- [x] Implement local Mesen2-Diz and Stable-Retro/Snes9x capture runners with opt-in route replay.
+- [ ] Add a Stable-Retro Snes9x VRAM/PPU memory bridge and automated raw framebuffer/VRAM comparisons.
 - [ ] Compare baseline and candidate only when both use the same route and compatible settings.
 - [ ] Separate automated pixel/VRAM checks from human legibility review.
 - [ ] Generate acceptance report and release manifest.
@@ -97,4 +99,4 @@ Acceptance: every task is auditable, resumable, cancellable and cannot approve o
 
 ## Immediate next task
 
-Implement optional local Mesen 2/Snes9x capture adapters that emit the versioned manifest and private screenshot/VRAM/PPU artifacts. Add route replay and compare baseline/candidate only when ROM identities, emulator/core versions, routes and settings are compatible. Keep provider integration behind explicit user-selected configuration. The platform remains an orchestration layer; it must not claim direct AI model execution without an explicitly configured provider.
+Add a direct Stable-Retro Snes9x VRAM/PPU memory bridge, then build baseline/candidate comparison reports that require matching routes and compatible emulator/core settings. Validate the local runners against a real game only in its private workspace, with human review of every capture. Keep provider integration behind explicit user-selected configuration. The platform remains an orchestration layer; it must not claim direct AI model execution without an explicitly configured provider.
