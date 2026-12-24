@@ -66,10 +66,14 @@ class CaptureComparisonTests(unittest.TestCase):
         self.base_files = {
             "screenshot.png": b"synthetic baseline screenshot bytes",
             "vram.bin": bytes(base_vram),
+            "ipc-info.json": b'{"pipe":"baseline"}',
+            "ppu-state.json": b'{"frame":100}',
         }
         self.candidate_files = {
             "screenshot.png": b"synthetic candidate screenshot bytes",
             "vram.bin": bytes(candidate_vram),
+            "ipc-info.json": b'{"pipe":"candidate"}',
+            "ppu-state.json": b'{"frame":100}',
         }
         for name, payload in self.base_files.items():
             (self.baseline_root / name).write_bytes(payload)
@@ -84,6 +88,8 @@ class CaptureComparisonTests(unittest.TestCase):
             [
                 {"kind": "screenshot", "path": "screenshot.png", "sha256": sha(self.base_files["screenshot.png"])},
                 {"kind": "vram_dump", "path": "vram.bin", "sha256": sha(self.base_files["vram.bin"])},
+                {"kind": "other", "path": "ipc-info.json", "sha256": sha(self.base_files["ipc-info.json"])},
+                {"kind": "other", "path": "ppu-state.json", "sha256": sha(self.base_files["ppu-state.json"])},
             ],
         )
         self.candidate = capture_manifest(
@@ -92,6 +98,8 @@ class CaptureComparisonTests(unittest.TestCase):
             [
                 {"kind": "screenshot", "path": "screenshot.png", "sha256": sha(self.candidate_files["screenshot.png"])},
                 {"kind": "vram_dump", "path": "vram.bin", "sha256": sha(self.candidate_files["vram.bin"])},
+                {"kind": "other", "path": "ipc-info.json", "sha256": sha(self.candidate_files["ipc-info.json"])},
+                {"kind": "other", "path": "ppu-state.json", "sha256": sha(self.candidate_files["ppu-state.json"])},
             ],
         )
         self.write_manifests()
