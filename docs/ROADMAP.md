@@ -23,13 +23,13 @@ Acceptance: initial manifest/state/evidence structures are schema-validated usin
 
 ## Phase 2 — Engine adapter
 
-- [ ] Pin the reviewed `sfcloc` engine commit.
-- [ ] Implement adapter capability discovery and version checks.
-- [ ] Map engine stage results into platform state without losing `skipped`, `waiting`, or `not_implemented`.
-- [ ] Add contract tests using a synthetic ROM fixture.
-- [ ] Verify adapter failure behavior when Python, fonts, Asar, Flips or emulator are unavailable.
+- [x] Pin the reviewed reusable sfcloc engine to commit 5c212c2f27583024f18d13d679ee508bfc158010 in sierbttoto/sfc-localization-harness-ci.
+- [x] Implement adapter checkout, repository, commit, package-version and clean-tree checks.
+- [x] Map engine statuses into platform responses without losing waiting, skipped, blocked or not_implemented.
+- [x] Add CI contract tests using a generated synthetic LoROM; verify identify/analyze, state retrieval and source ROM hash immutability.
+- [ ] Verify and document failure behavior for each unavailable optional dependency (font libraries, Asar, Flips and emulator agent).
 
-Acceptance: platform can run a synthetic project through the adapter and preserve truthful stage states and output hashes.
+Acceptance: the platform can inspect and run a synthetic project through the pinned adapter, preserve truthful stage statuses and output hashes, and prove that the source ROM bytes remain unchanged. Optional-tool failure-path coverage remains open.
 
 ## Phase 3 — Translation gateway
 
@@ -81,4 +81,4 @@ Acceptance: every task is auditable, resumable, cancellable and cannot approve o
 
 ## Immediate next task
 
-Implement Phase 1 first: the project manifest schema and state/evidence schemas, with a minimal synthetic fixture and validation tests. Do not copy the entire engine into this repository. 
+Complete Phase 2 optional-tool failure-path coverage, then implement the Phase 3 translation gateway on top of the adapter. The platform remains an orchestration layer; it must not claim direct AI model execution without an explicitly configured provider.
