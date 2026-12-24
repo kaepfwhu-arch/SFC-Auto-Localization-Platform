@@ -12,6 +12,7 @@ from sfc_platform.translation import (
     build_translation_job,
     build_translation_result,
     package_engine_export,
+    require_supported_schema_version,
     validate_translation_result,
 )
 
@@ -161,6 +162,30 @@ class TranslationGatewayTests(unittest.TestCase):
         )
         self.assertEqual(mismatch["status"], "failed")
         self.assertIn("engine-accepted-result-mismatch", mismatch["problems"])
+
+    def test_unknown_job_schema_version_is_rejected_by_result_builder(self):
+        job = make_job()
+        job["schema_version"] = 2
+        with self.assertRaisesRegex(TranslationGatewayError, "unsupported job schema_version 2"):
+            build_translation_result(job, [{"id": "msg:001", "zh": "愛<END>"}])
+
+    def test_unknown_result_schema_version_is_reported_not_interpreted(self):
+        job = make_job()
+        response = build_translation_result(job, [{"id": "msg:001", "zh": "愛<END>"}])
+        response["schema_version"] = 2
+        report = validate_translation_result(
+            job, response, engine_ok({"msg:001": "愛<END>"}),
+        )
+        self.assertEqual(report["status"], "failed")
+        self.assertEqual(report["accepted"], {})
+        self.assertTrue(any("unsupported result schema_version 2" in item
+                            for item in report["problems"]))
+
+    def test_schema_version_type_is_strict_and_boolean_is_not_integer(self):
+        with self.assertRaisesRegex(TranslationGatewayError, "must be an integer"):
+            require_supported_schema_version(True, document="job")
+        with self.assertRaisesRegex(TranslationGatewayError, "unsupported job schema_version 99"):
+            require_supported_schema_version(99, document="job")
 
     def test_control_code_glossary_and_line_width_failures_are_rejected(self):
         job = make_job()
