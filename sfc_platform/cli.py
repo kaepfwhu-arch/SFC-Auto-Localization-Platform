@@ -147,19 +147,30 @@ def _validate_result(args: argparse.Namespace) -> int:
 
 
 def _compare_captures(args: argparse.Namespace) -> int:
+    report_path = Path(args.report).expanduser()
+    diff_image_path = (
+        Path(args.diff_image).expanduser()
+        if args.diff_image
+        else report_path.with_suffix(".diff.png")
+    )
     report = compare_capture_packages(
         baseline_manifest_path=args.baseline_manifest,
         baseline_artifact_root=args.baseline_artifact_root,
         candidate_manifest_path=args.candidate_manifest,
         candidate_artifact_root=args.candidate_artifact_root,
+        diff_image_path=diff_image_path,
     )
     _validate_schema(report, "capture-comparison-report.schema.json")
     _write_json(args.report, report)
+    pixels = report["screenshot"]["pixel_comparison"]
     print(json.dumps({
         "status": report["status"],
         "game_id": report["game_id"],
         "scene_id": report["scene_id"],
         "screenshot_bytes_equal": report["screenshot"]["file_bytes_equal"],
+        "screenshot_differing_pixels": pixels["differing_pixels"],
+        "screenshot_total_pixels": pixels["total_pixels"],
+        "screenshot_diff_image": pixels.get("diff_image", {}).get("file_name"),
         "vram_status": report["vram"]["status"],
         "vram_differing_bytes": report["vram"].get("differing_bytes"),
         "report": str(args.report),
@@ -529,6 +540,7 @@ def build_parser() -> argparse.ArgumentParser:
     compare.add_argument("--candidate-manifest", required=True)
     compare.add_argument("--candidate-artifact-root", required=True)
     compare.add_argument("--report", required=True)
+    compare.add_argument("--diff-image", help="Optional private PNG output path; defaults beside --report.")
     compare.set_defaults(handler=_compare_captures)
 
     snes9x_capture = subparsers.add_parser(
