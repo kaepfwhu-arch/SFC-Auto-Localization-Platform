@@ -72,3 +72,12 @@ Use repeated note and evidence-id arguments to preserve explanations and evidenc
 - Only done is a successful dependency state. The non-success values remain explicit and cannot become done implicitly.
 - The registry never checks the ROM contents. Use the engine adapter for actual file hashing, ROM-header inspection and execution safeguards.
 - There is no concurrent-worker lock or remote database in this initial local-first implementation; coordinate writes from one process at a time.
+
+
+## Add and review evidence
+
+Evidence records are stored under the project's private evidence directory. The store validates each record against schemas/evidence-record.schema.json and requires the exact project game_id and registered source ROM SHA-256.
+
+New evidence must begin as candidate or hypothesis. Use the evidence CLI to review it as confirmed or rejected; both decisions require reviewer identity and timestamp. A confirmed claim is not inferred from a candidate scan. The store does not copy full ROMs, screenshots, save states or emulator dumps; keep large artifacts in a separately protected private artifact directory and record their SHA-256 values in artifact_hashes.
+
+A record tied to a different ROM hash is rejected. To analyze a different ROM revision, register a distinct project identity rather than mixing evidence from multiple source images.
