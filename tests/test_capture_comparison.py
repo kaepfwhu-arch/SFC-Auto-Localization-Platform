@@ -201,7 +201,10 @@ class CaptureComparisonTests(unittest.TestCase):
         self.baseline["emulator"] = dict(identity)
         self.candidate["emulator"] = dict(identity)
         self.write_manifests()
-        self.assertEqual(self.compare()["status"], "done")
+        report = self.compare()
+        self.assertEqual(report["status"], "partial")
+        self.assertEqual(report["compatibility"]["settings_fingerprint"], "not_recorded")
+        self.assertEqual(report["vram"]["status"], "compared")
 
         self.candidate["emulator"]["core_sha256"] = "e" * 64
         self.write_manifests()
