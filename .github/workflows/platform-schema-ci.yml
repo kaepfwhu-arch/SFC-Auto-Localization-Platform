@@ -1,0 +1,24 @@
+name: Platform schema contracts
+
+on:
+  push:
+    branches: ["main", "docs/**", "feat/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  schema-contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install schema test dependency
+        run: python -m pip install -r requirements-dev.txt
+      - name: Validate schemas and synthetic contracts
+        run: python -m unittest discover -s tests -v
