@@ -13,14 +13,11 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-import sys
 
+# Direct script execution sets sys.path[0] to tests/, not the repository root.
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-
-# Direct script execution sets sys.path[0] to tests/, not the repository root.
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 try:
     import stable_retro
