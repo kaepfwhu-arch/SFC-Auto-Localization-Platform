@@ -55,8 +55,8 @@ def _route_record(route: dict[str, Any] | None) -> tuple[dict[str, Any], int]:
             raise Snes9xCaptureError(f"route event {index} is overlapping or out of order")
         if not isinstance(duration, int) or duration < 1 or not isinstance(buttons, list):
             raise Snes9xCaptureError(f"route event {index} has invalid duration/buttons")
+        frame_total += (frame - cursor) + duration
         cursor = frame + duration
-        frame_total += (frame - (cursor - duration if index == 0 else result["events"][index - 1]["frame"] + result["events"][index - 1]["duration_frames"])) + duration
     return result, frame_total
 
 
