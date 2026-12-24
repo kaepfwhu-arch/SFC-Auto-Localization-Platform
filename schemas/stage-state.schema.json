@@ -3,30 +3,240 @@
   "title": "SFC Localization Stage State",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema_version", "game_id", "source_rom_sha256", "stages"],
+  "required": [
+    "schema_version",
+    "game_id",
+    "source_rom_sha256",
+    "stages"
+  ],
   "properties": {
-    "schema_version": {"const": 1},
-    "game_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{1,62}$"},
-    "source_rom_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
-    "stages": {"type": "object", "additionalProperties": {"$ref": "#/$defs/stage"}},
-    "updated_at": {"type": "string", "format": "date-time"}
+    "schema_version": {
+      "const": 1
+    },
+    "game_id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{1,62}$"
+    },
+    "source_rom_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "stages": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/stage"
+      }
+    },
+    "updated_at": {
+      "type": "string",
+      "format": "date-time"
+    }
   },
   "$defs": {
     "stage": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["status", "engine_commit", "input_hashes", "output_hashes", "notes"],
+      "required": [
+        "status",
+        "engine_commit",
+        "input_hashes",
+        "output_hashes",
+        "notes"
+      ],
       "properties": {
-        "status": {"enum": ["pending", "ready", "running", "done", "failed", "blocked", "waiting", "skipped", "not_implemented"]},
-        "engine_commit": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
-        "started_at": {"type": ["string", "null"], "format": "date-time"},
-        "completed_at": {"type": ["string", "null"], "format": "date-time"},
-        "command": {"type": "string"},
-        "input_hashes": {"type": "object", "additionalProperties": {"type": "string", "pattern": "^[0-9a-f]{64}$"}},
-        "output_hashes": {"type": "object", "additionalProperties": {"type": "string", "pattern": "^[0-9a-f]{64}$"}},
-        "evidence_ids": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
-        "notes": {"type": "array", "items": {"type": "string"}}
-      }
+        "status": {
+          "enum": [
+            "pending",
+            "ready",
+            "running",
+            "done",
+            "failed",
+            "blocked",
+            "waiting",
+            "skipped",
+            "not_implemented",
+            "invalidated"
+          ]
+        },
+        "engine_commit": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        "started_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "completed_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "command": {
+          "type": "string"
+        },
+        "input_hashes": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        },
+        "output_hashes": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        },
+        "evidence_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "uniqueItems": true
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "attempts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "attempt",
+              "status",
+              "engine_commit",
+              "started_at",
+              "completed_at",
+              "command",
+              "input_hashes",
+              "output_hashes",
+              "evidence_ids",
+              "notes"
+            ],
+            "properties": {
+              "attempt": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "status": {
+                "enum": [
+                  "done",
+                  "failed",
+                  "blocked",
+                  "waiting",
+                  "skipped",
+                  "not_implemented",
+                  "invalidated"
+                ]
+              },
+              "engine_commit": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{40}$"
+              },
+              "started_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "completed_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "command": {
+                "type": "string"
+              },
+              "input_hashes": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                }
+              },
+              "output_hashes": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                }
+              },
+              "evidence_ids": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "uniqueItems": true
+              },
+              "notes": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "invalidation_events": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "occurred_at",
+              "reason"
+            ],
+            "properties": {
+              "occurred_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        },
+        "invalidated_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "invalidation_reason": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "invalidated"
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "required": [
+              "invalidated_at",
+              "invalidation_reason"
+            ]
+          }
+        }
+      ]
     }
   }
 }
