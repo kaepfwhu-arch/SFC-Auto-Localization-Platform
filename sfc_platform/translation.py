@@ -223,8 +223,13 @@ def validate_translation_result(
 
     project = job.get("project", {})
     batch = job.get("batch", {})
+    job_version_is_supported = (
+        isinstance(job_version, int)
+        and not isinstance(job_version, bool)
+        and job_version in SUPPORTED_TRANSLATION_SCHEMA_VERSIONS
+    )
     expected_meta = {
-        "schema_version": job_version if job_version in SUPPORTED_TRANSLATION_SCHEMA_VERSIONS else TRANSLATION_SCHEMA_VERSION,
+        "schema_version": job_version if job_version_is_supported else TRANSLATION_SCHEMA_VERSION,
         "job_id": job.get("job_id"),
         "project_id": project.get("project_id"),
         "batch_id": batch.get("batch_id"),
