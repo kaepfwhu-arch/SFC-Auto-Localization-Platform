@@ -9,7 +9,6 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import platform
 import socket
 import time
 from datetime import datetime, timezone
@@ -216,6 +215,8 @@ def capture_mesen2_diz(
         raise MesenCaptureError("game_id, capture_id, scene_id and emulator_version are required")
 
     root = Path(artifact_root).expanduser()
+    if root.is_symlink():
+        raise MesenCaptureError("artifact_root must not be a symbolic link")
     if root.exists() and (not root.is_dir() or any(root.iterdir())):
         raise MesenCaptureError("artifact_root must be a new or empty directory")
     root.mkdir(parents=True, exist_ok=True)
@@ -261,24 +262,29 @@ def capture_mesen2_diz(
         if status.get("romLoaded") is not True:
             raise MesenCaptureError("Mesen2-Diz has no ROM loaded")
         loaded_path = status.get("romPath") or rom_info.get("romPath")
-        if loaded_path:
-            loaded = Path(str(loaded_path)).expanduser().resolve(strict=False)
-            if os.path.normcase(str(loaded)) != os.path.normcase(str(rom_path)):
-                raise MesenCaptureError(
-                    f"Mesen2-Diz loaded ROM path {loaded} does not match tested ROM {rom_path}"
-                )
+        if not isinstance(loaded_path, str) or not loaded_path.strip():
+            raise MesenCaptureError(
+                "Mesen2-Diz did not report its loaded ROM path; refusing unverified capture"
+            )
+        loaded = Path(loaded_path).expanduser().resolve(strict=False)
+        if os.path.normcase(str(loaded)) != os.path.normcase(str(rom_path)):
+            raise MesenCaptureError(
+                f"Mesen2-Diz loaded ROM path {loaded} does not match tested ROM {rom_path}"
+            )
         pause_state = _success(client.command("isPaused"), "isPaused")
         was_paused = pause_state.get("paused") is True
         if not was_paused:
             _success(client.command("pause"), "pause")
 
         if route_record["events"]:
+            controller_may_be_held = True
             _success(client.command("clearControllerInput", port=0), "clearControllerInput")
             frame_cursor = 0
             for event in route_record["events"]:
                 gap = event["frame"] - frame_cursor
                 if gap:
                     _step_frames(client, gap)
+                controller_may_be_held = True
                 _success(
                     client.command(
                         "setControllerInput",
@@ -287,7 +293,6 @@ def capture_mesen2_diz(
                     ),
                     "setControllerInput",
                 )
-                controller_may_be_held = True
                 _step_frames(client, event["duration_frames"])
                 _success(client.command("clearControllerInput", port=0), "clearControllerInput")
                 controller_may_be_held = False
@@ -384,9 +389,11 @@ def capture_mesen2_diz(
             try:
                 if controller_may_be_held:
                     client.command("clearControllerInput", port=0)
-                if not was_paused:
-                    current = client.command("isPaused")
-                    if current.get("success") is True and current.get("data", {}).get("paused") is True:
-                        client.command("resume")
             finally:
-                client.close()
+                try:
+                    if not was_paused:
+                        current = client.command("isPaused")
+                        if current.get("success") is True and current.get("data", {}).get("paused") is True:
+                            client.command("resume")
+                finally:
+                    client.close()
