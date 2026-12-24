@@ -1,2 +1,49 @@
-# SFC-Auto-Localization-Platform
-AI-powered Super Famicom Traditional Chinese Localization Platform
+# SFC Auto Localization Platform
+
+SFC Auto Localization Platform is the orchestration and project-control layer for Japanese-to-Taiwanese-Traditional-Chinese localization of Super Famicom / SNES games.
+
+It coordinates reusable localization engines, game-specific evidence, translation jobs, quality gates, emulator verification, and patch release. It is **not** a ROM upload service and does not replace the specialized reverse-engineering work required by each game.
+
+## Design principles
+
+- Keep original ROMs read-only. Work only on local or explicitly authorized working copies.
+- Keep ROM images, extracted copyrighted scripts, complete translations, save states, screenshots, VRAM dumps, and private game research out of public repositories.
+- Use public repositories for generic code, synthetic fixtures, schemas, documentation, and CI.
+- Keep game-specific offsets, pointer semantics, hook code, glyph allocations, evidence, and translations in the appropriate private project workspace.
+- Give findings provenance and a status: `candidate`, `hypothesis`, `confirmed`, or `rejected`.
+- A stage is complete only when its gate passes. `skipped`, `waiting`, `not_implemented`, and synthetic-only checks never count as real-game acceptance.
+- Never claim emulator verification unless the exact target ROM was actually run and relevant evidence was captured.
+
+## Repository roles
+
+| Repository | Role | Data policy |
+|---|---|---|
+| `kaepfwhu-arch/SFC-Auto-Localization-Platform` | Platform orchestration, project metadata, schemas, agent coordination, release gates | Public generic code and docs only |
+| `sierbttoto/sfc-localization-harness-ci` | Public reusable engine and synthetic CI | Generic code and synthetic fixtures only |
+| `sierbttoto/sfc-localization-harness` | Private game research and project-specific tooling | Keep game-specific research and protected working data private |
+
+The public CI repository is the candidate source for the reusable NextGen `sfcloc` engine. Engine integration must be pinned to a reviewed commit and tested through an adapter; do not copy an unreviewed snapshot into this repository.
+
+## Initial workflow
+
+1. **Register project** — record game ID, exact ROM identity (filename, size, CRC32, SHA-256), mapper, region, and owner. Store no ROM bytes.
+2. **Environment check** — report Python, optional font packages, assembler, patcher, and emulator availability.
+3. **Analyze** — collect header, mapper, checksum, address mapping, and ROM fingerprints.
+4. **Locate text** — generate candidates from configured tables and pointer grammars; require runtime evidence before promoting locations to confirmed.
+5. **Extract** — extract only evidence-backed regions and require lossless decode/encode round trips.
+6. **Translate** — export small, self-contained batches with glossary, limits, and protected control codes; validate external AI or human results before acceptance.
+7. **Terminology and charset** — validate Taiwanese Traditional Chinese usage, glossary, control codes, line/cell/byte limits, and glyph coverage.
+8. **Build** — write only to a working copy; enforce allow-listed write ranges and pointer correctness.
+9. **QA** — verify byte read-back, pointer targets, checksums, glyph coverage, and patch re-application.
+10. **Emulator acceptance** — run reproducible game-specific input routes and capture evidence for the exact target build.
+11. **Release** — produce a BPS patch plus base/target/patch hashes and a report. Never publish the ROM itself.
+
+## Current implementation boundary
+
+This repository is being initialized. It does not yet contain an executable orchestrator, model-provider integration, or a background agent scheduler.
+
+The reusable `sfcloc` engine can create and validate translation batches and perform several analysis, build, QA, and BPS tasks. It does not itself call an AI model. Text-location automation and compression detection remain incomplete; some font/code-hook modes require game-specific implementation and emulator evidence.
+
+## Development
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for subsystem boundaries and [docs/ROADMAP.md](docs/ROADMAP.md) for the staged implementation plan.
