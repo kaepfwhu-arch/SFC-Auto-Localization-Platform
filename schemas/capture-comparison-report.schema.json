@@ -1,0 +1,285 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SFC Emulator Capture Comparison Report",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "status",
+    "game_id",
+    "scene_id",
+    "baseline",
+    "candidate",
+    "compatibility",
+    "screenshot",
+    "vram",
+    "notes"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "status": {
+      "enum": [
+        "done",
+        "partial"
+      ]
+    },
+    "game_id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{1,62}$"
+    },
+    "scene_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "baseline": {
+      "$ref": "#/$defs/capture"
+    },
+    "candidate": {
+      "$ref": "#/$defs/capture"
+    },
+    "compatibility": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "game_id",
+        "source_rom_sha256",
+        "scene_id",
+        "emulator_identity",
+        "input_route",
+        "tested_roms_differ",
+        "settings_fingerprint"
+      ],
+      "properties": {
+        "game_id": {
+          "const": true
+        },
+        "source_rom_sha256": {
+          "const": true
+        },
+        "scene_id": {
+          "const": true
+        },
+        "emulator_identity": {
+          "const": true
+        },
+        "input_route": {
+          "const": true
+        },
+        "tested_roms_differ": {
+          "type": "boolean"
+        },
+        "settings_fingerprint": {
+          "enum": [
+            "matched",
+            "not_recorded"
+          ]
+        }
+      }
+    },
+    "screenshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "baseline_sha256",
+        "candidate_sha256",
+        "baseline_size_bytes",
+        "candidate_size_bytes",
+        "file_bytes_equal",
+        "comparison_scope",
+        "pixel_comparison"
+      ],
+      "properties": {
+        "status": {
+          "const": "compared"
+        },
+        "baseline_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "candidate_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "baseline_size_bytes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "candidate_size_bytes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "file_bytes_equal": {
+          "type": "boolean"
+        },
+        "comparison_scope": {
+          "const": "pixel_and_file_sha256"
+        },
+        "pixel_comparison": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "width",
+            "height",
+            "total_pixels",
+            "differing_pixels",
+            "differing_pixel_ratio",
+            "mean_absolute_channel_difference",
+            "max_absolute_channel_difference",
+            "pixel_equal"
+          ],
+          "properties": {
+            "width": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "height": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "total_pixels": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "differing_pixels": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "differing_pixel_ratio": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "mean_absolute_channel_difference": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 255
+            },
+            "max_absolute_channel_difference": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            },
+            "pixel_equal": {
+              "type": "boolean"
+            },
+            "diff_image": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "file_name",
+                "sha256",
+                "size_bytes"
+              ],
+              "properties": {
+                "file_name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "sha256": {
+                  "$ref": "#/$defs/sha256"
+                },
+                "size_bytes": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "vram": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "enum": [
+            "compared",
+            "unavailable",
+            "not_comparable"
+          ]
+        },
+        "reason": {
+          "type": "string"
+        },
+        "baseline_available": {
+          "type": "boolean"
+        },
+        "candidate_available": {
+          "type": "boolean"
+        },
+        "size_bytes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "baseline_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "candidate_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "differing_bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "differing_ranges": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "start_offset",
+              "end_offset_exclusive"
+            ],
+            "properties": {
+              "start_offset": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "end_offset_exclusive": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          }
+        },
+        "ranges_truncated": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "status"
+      ],
+      "additionalProperties": false
+    },
+    "notes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "$defs": {
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "capture": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "capture_id",
+        "tested_rom_sha256"
+      ],
+      "properties": {
+        "capture_id": {
+          "type": "string",
+          "minLength": 2
+        },
+        "tested_rom_sha256": {
+          "$ref": "#/$defs/sha256"
+        }
+      }
+    }
+  }
+}
