@@ -5,6 +5,8 @@ agent and validates returned data before it can be handed back to sfcloc.
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 from typing import Any
 
@@ -82,9 +84,20 @@ def build_translation_job(
         normalized_items.append(row)
 
     project_id = str(project["project_id"])
+    batch_payload = {
+        "batch_id": batch_id,
+        "instructions": instructions,
+        "glossary": dict(sorted(glossary.items())),
+        "items": normalized_items,
+    }
+    canonical_batch = json.dumps(
+        batch_payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    ).encode("utf-8")
+    batch_sha256 = hashlib.sha256(canonical_batch).hexdigest()
     return {
         "schema_version": 1,
-        "job_id": f"{project_id}:{batch_id}:{digest[:12]}",
+        "job_id": f"{project_id}:{batch_id}:{digest[:12]}:{batch_sha256[:12]}",
+        "batch_sha256": batch_sha256,
         "project": {
             "project_id": project_id,
             "source_rom_sha256": digest,
@@ -97,13 +110,51 @@ def build_translation_job(
             "repository": str(engine["repository"]),
             "commit": commit,
         },
-        "batch": {
-            "batch_id": batch_id,
-            "instructions": instructions,
-            "glossary": dict(sorted(glossary.items())),
-            "items": normalized_items,
-        },
+        "batch": batch_payload,
     }
+
+
+def package_engine_export(
+    project: dict[str, Any],
+    engine: dict[str, Any],
+    export_response: dict[str, Any],
+) -> dict[str, Any]:
+    """Turn adapter.export_translation_jobs output into portable job envelopes."""
+    if not isinstance(export_response, dict):
+        return {"status": "failed", "jobs": [], "problems": ["invalid engine export response"]}
+    export_status = export_response.get("status")
+    if export_status != "done":
+        return {
+            "status": export_status if export_status in {"waiting", "skipped", "blocked", "failed", "not_implemented"} else "failed",
+            "jobs": [],
+            "problems": [str(note) for note in export_response.get("notes", [])],
+        }
+    rows = export_response.get("jobs")
+    if not isinstance(rows, list):
+        return {"status": "failed", "jobs": [], "problems": ["engine export jobs must be an array"]}
+    jobs = []
+    problems = []
+    for index, row in enumerate(rows):
+        if not isinstance(row, dict) or not isinstance(row.get("content"), dict):
+            problems.append(f"export[{index}]: invalid batch record")
+            continue
+        file_hash = row.get("sha256")
+        if not isinstance(file_hash, str) or not re.fullmatch(r"[0-9a-f]{64}", file_hash):
+            problems.append(f"export[{index}]: missing or invalid batch file SHA-256")
+            continue
+        try:
+            job = build_translation_job(project, engine, row["content"])
+        except TranslationGatewayError as exc:
+            problems.append(f"export[{index}]: {exc}")
+            continue
+        job["engine_batch_file_sha256"] = file_hash
+        file_name = row.get("file_name")
+        if isinstance(file_name, str) and file_name:
+            job["engine_batch_file_name"] = file_name
+        jobs.append(job)
+    if problems:
+        return {"status": "failed", "jobs": [], "problems": sorted(problems)}
+    return {"status": "done" if jobs else "waiting", "jobs": jobs, "problems": []}
 
 
 def build_translation_result(
@@ -118,6 +169,7 @@ def build_translation_result(
         "job_id": job["job_id"],
         "project_id": project["project_id"],
         "batch_id": batch["batch_id"],
+        "batch_sha256": job["batch_sha256"],
         "source_rom_sha256": project["source_rom_sha256"],
         "results": results,
     }
@@ -150,6 +202,7 @@ def validate_translation_result(
         "job_id": job.get("job_id"),
         "project_id": project.get("project_id"),
         "batch_id": batch.get("batch_id"),
+        "batch_sha256": job.get("batch_sha256"),
         "source_rom_sha256": project.get("source_rom_sha256"),
     }
     for key, expected in expected_meta.items():
