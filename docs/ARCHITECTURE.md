@@ -4,7 +4,7 @@
 
 The platform is a control plane. It owns project lifecycle, configuration, job scheduling, provenance, approval gates, and release manifests. A localization engine owns byte-level ROM analysis and transformation. Game-specific adapters own evidence-backed details that cannot safely be generalized.
 
-Initial deployment target: a local-first Python application with a CLI and machine-readable project state. A web UI, hosted workers, and autonomous background agents are later options, not assumed capabilities.
+Initial deployment target: a local-first Python application with a CLI and machine-readable project state. The current CLI supports private project registration, stage-state transitions, translation batch packaging and result validation. A web UI, hosted workers, and autonomous background agents are later options, not assumed capabilities.
 
 ## 2. Subsystems
 
@@ -104,4 +104,4 @@ Use separate executor and reviewer roles for high-risk reverse engineering and R
 
 ## 8. Current limitations
 
-The platform repository currently contains documentation only. The NextGen engine candidate still has explicit unimplemented areas, including automatic text location and compression detection. Translation batch generation is not the same as model execution. Emulator acceptance is game-specific and cannot be inferred from CI unit tests. The first milestone is a tested adapter and project manifest, not a claim of end-to-end autonomous localization.
+The platform now contains JSON Schema contracts, a pinned subprocess engine adapter, a versioned translation gateway/CLI, and a local metadata-only project store with explicit stage transitions. The project store does not verify ROM bytes; the engine adapter performs actual ROM hashing and inspection. The NextGen engine candidate still has explicit unimplemented areas, including automatic text location and compression detection. Translation batch generation is not the same as model execution. Emulator acceptance is game-specific and cannot be inferred from CI unit tests. This remains a local-first foundation, not end-to-end autonomous localization.
