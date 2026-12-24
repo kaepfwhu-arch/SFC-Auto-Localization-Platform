@@ -9,7 +9,9 @@ The gateway wraps sfcloc's provider-agnostic translation batches in a versioned 
 Each job contains:
 
 - schema_version: currently 1.
-- job_id: deterministic identity derived from project ID, batch ID and source ROM SHA-256 prefix.
+- job_id: deterministic identity derived from project ID, batch ID, source ROM SHA-256 prefix and canonical batch content hash.
+- batch_sha256: SHA-256 over the normalized, canonical JSON batch content.
+- engine_batch_file_sha256: original engine batch-file SHA-256 when packaged from the adapter export.
 - project: project ID, exact source ROM SHA-256, source language and target language.
 - engine: engine name, version, repository and exact commit pin.
 - batch: sfcloc batch ID, instructions, glossary and source-text items.
@@ -18,7 +20,7 @@ The envelope excludes ROM bytes, local paths, emulator artifacts and private wor
 
 ## Result envelope
 
-A result must identify the exact job_id, project, batch and source ROM SHA-256. Each returned item contains only its stable ID and translated string. See schemas/translation-result.schema.json.
+A result must identify the exact job_id, project, batch and source ROM SHA-256. Each returned item contains only its stable ID and translated string. The result also carries the exact batch content hash, so an answer cannot be silently attached to a different task. See schemas/translation-result.schema.json.
 
 ## Validation gates
 
@@ -44,11 +46,14 @@ The following checks remain authoritative in later engine stages rather than bei
 ~~~python
 from sfc_platform.translation import (
     build_translation_job,
+    package_engine_export,
     build_translation_result,
     validate_translation_result,
 )
 
-job = build_translation_job(project, engine_identity, sfcloc_batch)
+exported = adapter.export_translation_jobs(project)
+packaged = package_engine_export(project, engine_identity, exported)
+job = packaged["jobs"][0]
 response = build_translation_result(job, [{"id": "message:001", "zh": "繁體中文<END>"}])
 
 # engine_check comes from adapter.validate_translation_results(...)
