@@ -27,9 +27,11 @@ Acceptance: initial manifest/state/evidence structures are schema-validated usin
 - [x] Implement adapter checkout, repository, commit, package-version and clean-tree checks.
 - [x] Map engine statuses into platform responses without losing waiting, skipped, blocked or not_implemented.
 - [x] Add CI contract tests using a generated synthetic LoROM; verify identify/analyze, state retrieval and source ROM hash immutability.
-- [ ] Verify and document failure behavior for each unavailable optional dependency (font libraries, Asar, Flips and emulator agent).
+- [x] Test missing Asar, Flips and Mesen Agent discovery; assert emulator acceptance remains `skipped` when the emulator is unavailable.
+- [x] Test translation batch export, control-code validation, and BPS source/patch/target hash verification through the pinned engine.
+- [ ] Add isolated failure-path tests for optional font libraries and Python interpreter availability.
 
-Acceptance: the platform can inspect and run a synthetic project through the pinned adapter, preserve truthful stage statuses and output hashes, and prove that the source ROM bytes remain unchanged. Optional-tool failure-path coverage remains open.
+Acceptance: the platform can inspect and run a synthetic project through the pinned adapter, preserve truthful stage statuses and output hashes, and prove that the source ROM bytes remain unchanged. Optional font-library and missing-interpreter failure-path coverage remains open.
 
 ## Phase 3 — Translation gateway
 
@@ -81,4 +83,4 @@ Acceptance: every task is auditable, resumable, cancellable and cannot approve o
 
 ## Immediate next task
 
-Complete Phase 2 optional-tool failure-path coverage, then implement the Phase 3 translation gateway on top of the adapter. The platform remains an orchestration layer; it must not claim direct AI model execution without an explicitly configured provider.
+Complete the remaining font/interpreter failure-path checks, then implement the Phase 3 translation job schema and deterministic import/report layer on top of the tested adapter. The platform remains an orchestration layer; it must not claim direct AI model execution without an explicitly configured provider.
