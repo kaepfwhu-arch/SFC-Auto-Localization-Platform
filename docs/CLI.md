@@ -83,3 +83,24 @@ python -m sfc_platform review-evidence \
 ~~~
 
 The review command records the reviewer and timestamp. The store rejects evidence whose game ID or source ROM SHA-256 does not match the registered project. Confirmed/rejected records cannot be silently reviewed again.
+
+## Register the pinned engine stage catalog
+
+After constructing the adapter with the project-pinned engine commit, save its stage-list response as private JSON:
+
+~~~python
+stage_catalog_response = adapter.list_stages()
+~~~
+
+Register it before making any stage transition:
+
+~~~bash
+python -m sfc_platform register-stage-catalog \
+  --private-root "$HOME/sfc-localization-private/projects" \
+  --game-id synthetic-fixture \
+  --engine-stage-list ./private/engine-stage-list.json
+~~~
+
+The platform checks the catalog engine repository/name/commit against the project manifest, validates every stage ID and dependency, rejects missing/duplicate/self references and cycles, and stores a canonical catalog SHA-256 in the private project directory.
+
+transition-stage now requires this catalog. A stage cannot enter ready/running/done until every declared prerequisite has status done. A missing or skipped prerequisite is not treated as success.
