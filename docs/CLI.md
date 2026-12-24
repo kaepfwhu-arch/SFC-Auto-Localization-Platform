@@ -158,12 +158,12 @@ python -m sfc_platform capture-mesen2-diz \
   --private-root "$HOME/sfc-localization-private/projects" \
   --game-id my-game \
   --tested-rom ./private/roms/candidate.sfc \
-  --source-rom-sha256 <registered-original-rom-sha256> \
+  --source-rom-sha256 REGISTERED_ORIGINAL_ROM_SHA256 \
   --capture-id scene-001 \
   --scene-id title-screen \
-  --emulator-version <installed-mesen2-diz-version> \
+  --emulator-version MESEN2_DIZ_VERSION \
   --artifact-root ./private/captures/scene-001 \
-  --pipe-name <mesen2-diz-pipe-name>
+  --pipe-name MESEN2_DIZ_PIPE_NAME
 ~~~
 
 This default snapshot uses the currently loaded state and sends no controller input. To replay a route, prepare a private route JSON such as:
