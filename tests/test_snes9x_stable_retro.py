@@ -72,6 +72,14 @@ class FakeSnes9xEmulator:
         return (256, 224)
 
 
+class FakeMemoryBridge:
+    def __init__(self, payload=b"V" * 65536):
+        self.payload = payload
+
+    def video_ram(self):
+        return self.payload
+
+
 class FakeStableRetro:
     __version__ = "1.0.2"
 
@@ -149,6 +157,7 @@ class StableRetroCaptureTests(unittest.TestCase):
             stable_retro_module=self.stable,
             numpy_module=FakeNumpy(),
             image_module=FakeImageModule(),
+            memory_bridge=FakeMemoryBridge(),
         )
 
     def test_fresh_snes9x_session_captures_frame_and_core_provenance(self):
@@ -162,7 +171,10 @@ class StableRetroCaptureTests(unittest.TestCase):
         runtime = (self.root / "capture-output" / "runtime-info.json").read_text(encoding="utf-8")
         self.assertIn('"core_sha256"', runtime)
         self.assertIn('"vram_capture"', runtime)
-        self.assertIn("not_available_from_this_adapter", runtime)
+        self.assertIn('"status": "captured"', runtime)
+        vram = self.root / "capture-output" / "vram.bin"
+        self.assertEqual(vram.stat().st_size, 65536)
+        self.assertIn("vram.bin", {item["path"] for item in manifest["artifacts"]})
 
         evidence = ingest_capture(
             private_root=self.private_root,
@@ -173,6 +185,7 @@ class StableRetroCaptureTests(unittest.TestCase):
         )
         self.assertEqual(evidence["status"], "candidate")
         self.assertEqual(evidence["capture"]["emulator"]["name"], "Snes9x")
+        self.assertIn("vram.bin", evidence["artifact_hashes"])
 
     def test_route_replay_requires_opt_in_and_maps_core_buttons(self):
         route = {
@@ -191,6 +204,31 @@ class StableRetroCaptureTests(unittest.TestCase):
         self.assertEqual(self.stable.emulator.masks[4][0][8], 1)
         self.assertEqual(self.stable.emulator.masks[4][0][3], 0)
         self.assertEqual(self.stable.emulator.masks[-1][0][3], 0)
+
+    def test_unavailable_libretro_video_memory_is_reported_without_fabricating_vram(self):
+        class EmptyMemory:
+            def video_ram(self):
+                return b"not-a-full-vram-dump"
+
+        captured = capture_snes9x_stable_retro(
+            tested_rom_path=self.tested_rom,
+            source_rom_sha256=self.source_sha,
+            game_id=self.project["game_id"],
+            capture_id="synthetic-snes9x-no-vram",
+            scene_id="synthetic-no-vram-scene",
+            artifact_root=self.root / "no-vram-output",
+            stable_retro_module=self.stable,
+            numpy_module=FakeNumpy(),
+            image_module=FakeImageModule(),
+            memory_bridge=EmptyMemory(),
+        )
+        manifest = _load_capture_manifest(captured["manifest_path"])
+        self.assertEqual(captured["vram_capture"]["status"], "unavailable")
+        self.assertNotIn("vram.bin", {item["path"] for item in manifest["artifacts"]})
+        runtime = json.loads(
+            (self.root / "no-vram-output" / "runtime-info.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(runtime["vram_capture"]["status"], "unavailable")
 
     def test_unknown_core_and_unknown_button_fail_closed(self):
         class WrongCore(FakeStableRetro):
