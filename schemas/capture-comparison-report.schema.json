@@ -71,7 +71,10 @@
           "type": "boolean"
         },
         "settings_fingerprint": {
-          "const": "not_recorded"
+          "enum": [
+            "matched",
+            "not_recorded"
+          ]
         }
       }
     },
