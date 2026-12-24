@@ -12,6 +12,11 @@ from unittest.mock import patch
 from pathlib import Path
 
 from sfc_platform.engine import SfclocEngineAdapter
+from sfc_platform.translation import (
+    build_translation_result,
+    package_engine_export,
+    validate_translation_result,
+)
 
 
 ENGINE_REPOSITORY = "sierbttoto/sfc-localization-harness-ci"
@@ -218,6 +223,8 @@ id = "synthetic-fixture"
                 "game_dir": str(game_dir),
                 "rom_path": str(rom_path),
                 "workspace": str(workspace),
+                "source_language": "ja-JP",
+                "target_language": "zh-Hant-TW",
             }
 
             batch_dir = workspace / "text" / "batches"
@@ -241,11 +248,22 @@ id = "synthetic-fixture"
                 hashlib.sha256(batch_file.read_bytes()).hexdigest(),
             )
 
+            packaged = package_engine_export(project, exported["engine"], exported)
+            self.assertEqual(packaged["status"], "done")
+            self.assertEqual(len(packaged["jobs"]), 1)
+            job = packaged["jobs"][0]
+            self.assertEqual(job["engine_batch_file_sha256"], exported["jobs"][0]["sha256"])
+
+            response_rows = [{"id": "msg:001", "zh": "愛<END>"}]
             accepted = adapter.validate_translation_results(
-                project, batch, [{"id": "msg:001", "zh": "愛<END>"}],
+                project, job["batch"], response_rows,
             )
             self.assertEqual(accepted["status"], "done", accepted["notes"])
             self.assertEqual(accepted["accepted"], {"msg:001": "愛<END>"})
+            envelope = build_translation_result(job, response_rows)
+            report = validate_translation_result(job, envelope, accepted)
+            self.assertEqual(report["status"], "done", report["problems"])
+            self.assertEqual(report["accepted"], accepted["accepted"])
 
             rejected = adapter.validate_translation_results(
                 project, batch, [{"id": "msg:001", "zh": "愛"}],
