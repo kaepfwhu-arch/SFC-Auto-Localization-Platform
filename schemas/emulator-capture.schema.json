@@ -1,0 +1,244 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SFC Emulator Capture Manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "capture_id",
+    "game_id",
+    "source_rom_sha256",
+    "tested_rom_sha256",
+    "captured_at",
+    "scene_id",
+    "emulator",
+    "input_route",
+    "artifacts"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "capture_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{1,95}$"
+    },
+    "game_id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{1,62}$"
+    },
+    "source_rom_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "tested_rom_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "captured_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "scene_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "scene_description": {
+      "type": "string"
+    },
+    "emulator": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "version"
+      ],
+      "properties": {
+        "name": {
+          "enum": [
+            "Mesen2",
+            "Snes9x",
+            "RetroArch",
+            "other"
+          ]
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "core_name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "core_version": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "input_route": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "route_id",
+        "initial_state",
+        "events"
+      ],
+      "properties": {
+        "route_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "initial_state": {
+          "enum": [
+            "power_on",
+            "soft_reset",
+            "save_state"
+          ]
+        },
+        "state_sha256": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "frame",
+              "buttons",
+              "duration_frames"
+            ],
+            "properties": {
+              "frame": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "buttons": {
+                "type": "array",
+                "uniqueItems": true,
+                "items": {
+                  "enum": [
+                    "up",
+                    "down",
+                    "left",
+                    "right",
+                    "A",
+                    "B",
+                    "X",
+                    "Y",
+                    "L",
+                    "R",
+                    "start",
+                    "select"
+                  ]
+                }
+              },
+              "duration_frames": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "initial_state": {
+                "const": "save_state"
+              }
+            },
+            "required": [
+              "initial_state"
+            ]
+          },
+          "then": {
+            "required": [
+              "state_sha256"
+            ]
+          }
+        }
+      ]
+    },
+    "artifacts": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "path"
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "screenshot",
+              "vram_dump",
+              "ppu_state",
+              "cpu_state",
+              "input_log",
+              "memory_dump",
+              "other"
+            ]
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^(?!/)(?![A-Za-z]:)(?!.*(?:^|/)\\.\\.(?:/|$))[^\\\\]+$"
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "description": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "notes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "input_route": {
+            "properties": {
+              "initial_state": {
+                "const": "save_state"
+              }
+            }
+          }
+        },
+        "required": [
+          "input_route"
+        ]
+      },
+      "then": {
+        "properties": {
+          "input_route": {
+            "required": [
+              "state_sha256"
+            ]
+          }
+        }
+      }
+    }
+  ]
+}
