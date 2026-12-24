@@ -84,6 +84,7 @@ Acceptance: a synthetic target passes all static gates and produces a reproducib
 - [x] Ingest local screenshots/runtime artifacts and record emulator/core version plus tested-ROM hash.
 - [x] Implement local Mesen2-Diz and Stable-Retro/Snes9x capture runners with opt-in route replay.
 - [x] Add a Stable-Retro Snes9x live VRAM memory bridge with exact-size checking and an explicit unavailable fallback.
+- [x] Add a dedicated GitHub Actions smoke job that boots a synthetic SNES ROM on the real Stable-Retro 1.0.2/Snes9x core and verifies the framebuffer plus the 64 KiB libretro VRAM export.
 - [ ] Add Snes9x PPU-register capture and automated raw framebuffer/VRAM comparisons.
 - [x] Compare baseline and candidate only when project/source-ROM provenance, scene, emulator/core identity and exact input route match.
 - [ ] Record complete emulator-settings fingerprints and add pixel-level screenshot diff images.
