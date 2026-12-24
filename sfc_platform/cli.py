@@ -14,6 +14,7 @@ from jsonschema import Draft202012Validator
 
 from .engine import SfclocEngineAdapter
 from .capture import CaptureIntakeError, ingest_capture
+from .compare import CaptureComparisonError, compare_capture_packages
 from .mesen2_diz import MesenCaptureError, capture_mesen2_diz
 from .snes9x_stable_retro import Snes9xCaptureError, capture_snes9x_stable_retro
 from .evidence import EvidenceStore, EvidenceStoreError
@@ -143,6 +144,27 @@ def _validate_result(args: argparse.Namespace) -> int:
         "report": str(args.report),
     }, ensure_ascii=False, sort_keys=True))
     return 0 if report["status"] == "done" else 2
+
+
+def _compare_captures(args: argparse.Namespace) -> int:
+    report = compare_capture_packages(
+        baseline_manifest_path=args.baseline_manifest,
+        baseline_artifact_root=args.baseline_artifact_root,
+        candidate_manifest_path=args.candidate_manifest,
+        candidate_artifact_root=args.candidate_artifact_root,
+    )
+    _validate_schema(report, "capture-comparison-report.schema.json")
+    _write_json(args.report, report)
+    print(json.dumps({
+        "status": report["status"],
+        "game_id": report["game_id"],
+        "scene_id": report["scene_id"],
+        "screenshot_bytes_equal": report["screenshot"]["file_bytes_equal"],
+        "vram_status": report["vram"]["status"],
+        "vram_differing_bytes": report["vram"].get("differing_bytes"),
+        "report": str(args.report),
+    }, ensure_ascii=False, sort_keys=True))
+    return 0 if report["status"] == "done" else 3
 
 
 def _capture_snes9x_stable_retro(args: argparse.Namespace) -> int:
@@ -498,6 +520,17 @@ def build_parser() -> argparse.ArgumentParser:
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
+    compare = subparsers.add_parser(
+        "compare-captures",
+        help="Compare baseline and candidate emulator captures with matching provenance and route.",
+    )
+    compare.add_argument("--baseline-manifest", required=True)
+    compare.add_argument("--baseline-artifact-root", required=True)
+    compare.add_argument("--candidate-manifest", required=True)
+    compare.add_argument("--candidate-artifact-root", required=True)
+    compare.add_argument("--report", required=True)
+    compare.set_defaults(handler=_compare_captures)
+
     snes9x_capture = subparsers.add_parser(
         "capture-snes9x-stable-retro",
         help="Start a fresh local Snes9x libretro session and capture its framebuffer.",
@@ -656,7 +689,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         return int(args.handler(args))
-    except (CliInputError, TranslationGatewayError, ProjectStoreError, EvidenceStoreError, CaptureIntakeError, MesenCaptureError, Snes9xCaptureError, StageCatalogError, OSError, ValueError, TypeError) as exc:
+    except (CliInputError, TranslationGatewayError, ProjectStoreError, EvidenceStoreError, CaptureIntakeError, MesenCaptureError, Snes9xCaptureError, CaptureComparisonError, StageCatalogError, OSError, ValueError, TypeError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 
