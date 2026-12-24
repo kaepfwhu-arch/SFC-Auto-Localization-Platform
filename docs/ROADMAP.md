@@ -19,7 +19,7 @@ Acceptance: public repository contains generic code/docs only; no ROMs, extracte
 - [x] Add a synthetic project manifest fixture in the schema and project-store tests.
 - [x] Add synthetic schema contract tests for required fields, malformed hashes, unknown properties, status vocabulary and evidence address domains. (Unknown stage IDs and illegal transitions still need runtime validator tests.)
 
-Acceptance: synthetic metadata can be registered in a private directory and stage states can be persisted only through validated transitions; no ROM bytes are copied or touched by the registry.
+Acceptance: synthetic metadata can be registered in a private directory; stage transitions are constrained by the dependency catalog returned by the exact project-pinned engine commit; no ROM bytes are copied or touched by the registry.
 
 ## Phase 2 — Engine adapter
 
@@ -90,4 +90,4 @@ Acceptance: every task is auditable, resumable, cancellable and cannot approve o
 
 ## Immediate next task
 
-Add project-level stage dependency validation so a stage can enter ready/running only after its declared prerequisites are done, then connect the evidence store to emulator captures and stage provenance. Keep provider integration behind explicit user-selected configuration. The platform remains an orchestration layer; it must not claim direct AI model execution without an explicitly configured provider.
+Connect emulator capture metadata and verified artifacts to evidence records and stage provenance. Then add a single CLI workflow that reads the project manifest, pins the engine, refreshes/verifies the stage catalog, and executes one approved stage at a time. Keep provider integration behind explicit user-selected configuration. The platform remains an orchestration layer; it must not claim direct AI model execution without an explicitly configured provider.
