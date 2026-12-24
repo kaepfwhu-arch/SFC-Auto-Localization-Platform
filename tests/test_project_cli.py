@@ -43,7 +43,7 @@ STAGE_LIST = {
     },
     "stages": [
         {"id": "identify", "requires": [], "description": "Identify ROM"},
-        {"id": "analyze", "requires": ["identify"], "description": "Analyze ROM"},
+        {"id": "analyze", "requires": [], "description": "Analyze ROM"},
         {"id": "extract", "requires": ["analyze"], "description": "Extract text"},
     ],
 }
@@ -162,12 +162,12 @@ class ProjectCliTests(unittest.TestCase):
                     "transition-stage",
                     "--private-root", str(private_root),
                     "--game-id", MANIFEST["game_id"],
-                    "--stage-id", "analyze",
+                    "--stage-id", "extract",
                     "--status", "ready",
                     "--engine-commit", ENGINE_COMMIT,
                 ])
             self.assertEqual(blocked, 2)
-            self.assertIn("requires done prerequisites: identify", stderr.getvalue())
+            self.assertIn("requires done prerequisites: analyze", stderr.getvalue())
 
     def test_transition_stage_cli_rejects_illegal_direct_completion(self):
         with tempfile.TemporaryDirectory() as temp:
