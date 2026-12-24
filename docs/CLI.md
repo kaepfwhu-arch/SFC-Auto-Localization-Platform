@@ -163,7 +163,8 @@ python -m sfc_platform capture-mesen2-diz \
   --scene-id title-screen \
   --emulator-version MESEN2_DIZ_VERSION \
   --artifact-root ./private/captures/scene-001 \
-  --pipe-name MESEN2_DIZ_PIPE_NAME
+  --pipe-name MESEN2_DIZ_PIPE_NAME \\
+  --settings-file ./private/configs/mesen2-settings.json
 ~~~
 
 This default snapshot uses the currently loaded state and sends no controller input. To replay a route, prepare a private route JSON such as:
@@ -192,7 +193,8 @@ python -m sfc_platform capture-snes9x-stable-retro \
   --source-rom-sha256 <registered-original-rom-sha256> \
   --capture-id snes9x-scene-001 \
   --scene-id title-screen \
-  --artifact-root ./private/captures/snes9x-scene-001
+  --artifact-root ./private/captures/snes9x-scene-001 \\
+  --settings-file ./private/configs/snes9x-settings.cfg
 ~~~
 
 Use `--route-json` with the same route JSON shape and `--allow-controller-input` to replay a route. The runner reads the standard libretro `RETRO_MEMORY_VIDEO_RAM` region (memory ID 3) from the active Snes9x core through `retro_get_memory_data` and `retro_get_memory_size`. It accepts only an exact 65,536-byte result and writes it as `vram.bin`; if the core does not export the functions or reports a different size, the runtime report marks VRAM as unavailable and no VRAM artifact is created. PPU registers/state are not yet captured by this adapter.
@@ -210,9 +212,9 @@ python -m sfc_platform compare-captures \
   --report ./private/reports/title-screen-comparison.json
 ~~~
 
-The comparator rejects captures with different project IDs, registered source-ROM hashes, scene IDs, emulator/core identity or input routes. Different `tested_rom_sha256` values are expected when comparing an original baseline with a candidate build. Screenshot comparison decodes both PNGs, requires matching dimensions, reports differing-pixel count/ratio and mean/maximum channel difference, and writes a private difference image beside the JSON report by default (`--diff-image` overrides the path). It also retains file SHA-256 comparison. When both captures contain exactly 64 KiB VRAM artifacts, the report includes differing-byte counts and contiguous offset ranges. A comparison without VRAM on both sides is written as `partial` and exits with code 3; a complete VRAM comparison exits 0.
+The comparator rejects captures with different project IDs, registered source-ROM hashes, scene IDs, emulator/core identity or input routes. Different `tested_rom_sha256` values are expected when comparing an original baseline with a candidate build. To mark a comparison complete, both captures must include the same `settings_sha256`; it is the SHA-256 of the operator-selected settings file. If either side omits it, the report is `partial`; if both provide different hashes, comparison is rejected. Screenshot comparison decodes both PNGs, requires matching dimensions, reports differing-pixel count/ratio and mean/maximum channel difference, and writes a private difference image beside the JSON report by default (`--diff-image` overrides the path). It also retains file SHA-256 comparison. When both captures contain exactly 64 KiB VRAM artifacts, the report includes differing-byte counts and contiguous offset ranges. Missing VRAM on either side also makes the report `partial` and exits with code 3; a complete comparison with matched settings and VRAM exits 0.
 
-Capture schema v1 does not yet record a full emulator-settings fingerprint. The report explicitly marks settings as `not_recorded`; identical version/core and route do not prove that every rendering option matched. Treat the report as a technical diff, not automatic game acceptance. Human screenshot and VRAM review remains required.
+The optional `--settings-file` hashes a private settings snapshot and records only its SHA-256, never its path or content. That fingerprint proves the selected file bytes match, but it does not independently prove that every option in the file was active in the running emulator. A missing fingerprint keeps the report `partial`. Treat the report as a technical diff, not automatic game acceptance. Human screenshot and VRAM review remains required.
 
 ### Shared intake and review
 
