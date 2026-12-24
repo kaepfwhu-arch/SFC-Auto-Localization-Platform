@@ -6,12 +6,15 @@ import hashlib
 import json
 import re
 import sys
+import zlib
 from pathlib import Path
 from typing import Any
 
 from jsonschema import Draft202012Validator
 
+from .engine import SfclocEngineAdapter
 from .evidence import EvidenceStore, EvidenceStoreError
+from .stages import StageCatalogError, normalize_stage_catalog
 from .state import ProjectStore, ProjectStoreError
 from .translation import (
     TranslationGatewayError,
@@ -195,6 +198,141 @@ def _register_project(args: argparse.Namespace) -> int:
     return 0
 
 
+def _crc32_file(path: Path) -> str:
+    crc = 0
+    try:
+        with path.open("rb") as stream:
+            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                crc = zlib.crc32(chunk, crc)
+    except OSError as exc:
+        raise CliInputError(f"cannot read ROM file {path}: {exc}") from exc
+    return f"{crc & 0xFFFFFFFF:08X}"
+
+
+def _execute_stage(args: argparse.Namespace) -> int:
+    store = ProjectStore(args.private_root)
+    manifest = store.get_project(args.game_id)
+    pinned_engine = manifest["engine"]
+    adapter = SfclocEngineAdapter(
+        engine_root=args.engine_root,
+        repository=pinned_engine["repository"],
+        commit=pinned_engine["commit"],
+    )
+
+    engine_catalog_response = adapter.list_stages()
+    current_catalog = normalize_stage_catalog(manifest, engine_catalog_response)
+    registered_catalog = store.get_stage_catalog(args.game_id)
+    if current_catalog != registered_catalog:
+        raise CliInputError(
+            "installed engine stage catalog differs from the registered project catalog; "
+            "review and register the catalog for the exact pinned engine before running stages"
+        )
+
+    rom_path = Path(args.rom_path).expanduser().resolve()
+    if rom_path.name != manifest["rom"]["file_name"]:
+        raise CliInputError(
+            f"ROM filename {rom_path.name!r} does not match manifest {manifest['rom']['file_name']!r}"
+        )
+    try:
+        size_bytes = rom_path.stat().st_size
+    except OSError as exc:
+        raise CliInputError(f"cannot stat ROM file {rom_path}: {exc}") from exc
+    if size_bytes != manifest["rom"]["size_bytes"]:
+        raise CliInputError(
+            f"ROM size {size_bytes} does not match manifest {manifest['rom']['size_bytes']}"
+        )
+    crc32 = _crc32_file(rom_path)
+    if crc32.lower() != manifest["rom"]["crc32"].lower():
+        raise CliInputError("ROM CRC32 does not match the registered project manifest")
+
+    project = {
+        "project_id": args.game_id,
+        "source_rom_sha256": manifest["rom"]["sha256"].lower(),
+        "game_dir": str(Path(args.game_dir).expanduser().resolve()),
+        "rom_path": str(rom_path),
+        "workspace": str(Path(args.workspace).expanduser().resolve()),
+    }
+    inspected = adapter.inspect_project(project)
+    if inspected["status"] != "done":
+        print(json.dumps({
+            "status": "failed",
+            "stage_id": args.stage_id,
+            "problems": inspected.get("notes", []),
+        }, ensure_ascii=False, sort_keys=True))
+        return 2
+
+    rom_info = inspected.get("rom_info", {})
+    actual_mapper = rom_info.get("mapping")
+    expected_mapper = manifest["rom"]["mapper"].lower()
+    if expected_mapper != "unknown" and actual_mapper and actual_mapper.lower() != expected_mapper.lower():
+        raise CliInputError(
+            f"ROM mapper {actual_mapper!r} does not match manifest {manifest['rom']['mapper']!r}"
+        )
+
+    state = store.get_state(args.game_id)
+    current_record = state["stages"].get(args.stage_id)
+    current_status = current_record["status"] if current_record else "pending"
+    if current_status == "done":
+        raise CliInputError(f"stage {args.stage_id} is already done and immutable")
+    if current_status == "running":
+        raise CliInputError(f"stage {args.stage_id} is already marked running; inspect its prior attempt first")
+    if current_status != "ready":
+        state = store.transition(
+            args.game_id,
+            stage_id=args.stage_id,
+            next_status="ready",
+            engine_commit=pinned_engine["commit"],
+            notes=["Explicit execute-stage request accepted after prerequisite validation."],
+        )
+
+    input_hashes = {"source_rom": inspected["rom_sha256"]}
+    game_config = Path(project["game_dir"]) / "game.toml"
+    if game_config.is_file():
+        input_hashes["game_config"] = hashlib.sha256(game_config.read_bytes()).hexdigest()
+
+    store.transition(
+        args.game_id,
+        stage_id=args.stage_id,
+        next_status="running",
+        engine_commit=pinned_engine["commit"],
+        input_hashes=input_hashes,
+        command=f"sfcloc run_stage {args.stage_id}",
+        notes=["Execution started through the pinned platform adapter."],
+    )
+
+    result = adapter.run_stage(project, args.stage_id)
+    result_status = result.get("status", "failed")
+    if result_status not in {
+        "done", "failed", "blocked", "waiting", "skipped", "not_implemented"
+    }:
+        result_status = "failed"
+    final_state = store.transition(
+        args.game_id,
+        stage_id=args.stage_id,
+        next_status=result_status,
+        engine_commit=pinned_engine["commit"],
+        input_hashes=input_hashes,
+        output_hashes=result.get("outputs", {}),
+        notes=result.get("notes", []),
+        command=f"sfcloc run_stage {args.stage_id}",
+    )
+    record = final_state["stages"][args.stage_id]
+    print(json.dumps({
+        "status": record["status"],
+        "game_id": args.game_id,
+        "stage_id": args.stage_id,
+        "source_rom_sha256": manifest["rom"]["sha256"],
+        "engine_commit": pinned_engine["commit"],
+        "output_hashes": record["output_hashes"],
+        "notes": record["notes"],
+    }, ensure_ascii=False, sort_keys=True))
+    if result_status == "done":
+        return 0
+    if result_status in {"waiting", "skipped", "blocked", "not_implemented"}:
+        return 3
+    return 2
+
+
 def _transition_stage(args: argparse.Namespace) -> int:
     store = ProjectStore(args.private_root)
     input_hashes = _read_json(args.input_hashes) if args.input_hashes else None
@@ -266,6 +404,19 @@ def build_parser() -> argparse.ArgumentParser:
     register.add_argument("--private-root", required=True, help="Private local directory outside the public repository.")
     register.set_defaults(handler=_register_project)
 
+    execute = subparsers.add_parser(
+        "execute-stage",
+        help="Verify the project ROM and run one stage through the pinned engine adapter.",
+    )
+    execute.add_argument("--private-root", required=True)
+    execute.add_argument("--game-id", required=True)
+    execute.add_argument("--engine-root", required=True, help="Local clean checkout of the pinned engine repository.")
+    execute.add_argument("--game-dir", required=True, help="Private game configuration directory containing game.toml.")
+    execute.add_argument("--rom-path", required=True, help="Original source ROM; it is verified and never modified.")
+    execute.add_argument("--workspace", required=True, help="Private engine working directory.")
+    execute.add_argument("--stage-id", required=True)
+    execute.set_defaults(handler=_execute_stage)
+
     transition = subparsers.add_parser(
         "transition-stage",
         help="Apply one validated stage-state transition to a registered project.",
@@ -312,7 +463,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         return int(args.handler(args))
-    except (CliInputError, TranslationGatewayError, ProjectStoreError, EvidenceStoreError, OSError, ValueError, TypeError) as exc:
+    except (CliInputError, TranslationGatewayError, ProjectStoreError, EvidenceStoreError, StageCatalogError, OSError, ValueError, TypeError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 
