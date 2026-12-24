@@ -3,10 +3,13 @@
   "title": "SFC Localization Translation Job",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema_version", "job_id", "project", "engine", "batch"],
+  "required": ["schema_version", "job_id", "batch_sha256", "project", "engine", "batch"],
   "properties": {
     "schema_version": {"const": 1},
     "job_id": {"type": "string", "minLength": 1},
+    "batch_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "engine_batch_file_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "engine_batch_file_name": {"type": "string", "minLength": 1},
     "project": {
       "type": "object",
       "additionalProperties": false,
