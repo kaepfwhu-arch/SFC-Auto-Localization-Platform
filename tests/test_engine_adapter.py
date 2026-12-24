@@ -134,6 +134,53 @@ class PinnedEngineIntegrationTests(unittest.TestCase):
             self.assertEqual(hashlib.sha256(rom_path.read_bytes()).hexdigest(), digest)
             self.assertEqual(rom_path.stat().st_mode & 0o222, 0)
 
+    def test_missing_python_interpreter_fails_closed(self):
+        engine_root_value = os.environ.get("SFCLOC_ENGINE_ROOT")
+        if not engine_root_value:
+            self.skipTest("SFCLOC_ENGINE_ROOT is not configured")
+        adapter = SfclocEngineAdapter(
+            Path(engine_root_value).resolve(),
+            ENGINE_REPOSITORY,
+            ENGINE_COMMIT,
+            python_executable=str(Path(tempfile.gettempdir()) / "python-that-does-not-exist"),
+        )
+        result = adapter.doctor()
+        self.assertEqual(result["status"], "failed")
+        self.assertTrue(any("could not run" in note for note in result["notes"]))
+
+    def test_missing_optional_font_libraries_are_reported_without_failing_doctor(self):
+        engine_root_value = os.environ.get("SFCLOC_ENGINE_ROOT")
+        if not engine_root_value:
+            self.skipTest("SFCLOC_ENGINE_ROOT is not configured")
+        engine_root = Path(engine_root_value).resolve()
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            empty_path = root / "empty-bin"
+            empty_path.mkdir()
+            wrapper = root / "python-without-site-packages"
+            wrapper.write_text(
+                "#!/bin/sh\\nexec " + sys.executable + " -S \"$@\"\\n",
+                encoding="utf-8",
+            )
+            wrapper.chmod(0o755)
+            adapter = SfclocEngineAdapter(
+                engine_root,
+                ENGINE_REPOSITORY,
+                ENGINE_COMMIT,
+                python_executable=str(wrapper),
+            )
+
+            with patch.dict(os.environ, {"PATH": str(empty_path), "SFCLOC_MESEN_AGENT": ""}):
+                result = adapter.doctor()
+            self.assertEqual(result["status"], "done", result["notes"])
+            optional = result["optional_tools"]
+            self.assertFalse(optional["pillow"])
+            self.assertFalse(optional["fonttools"])
+            self.assertFalse(optional["asar"])
+            self.assertFalse(optional["flips"])
+            self.assertFalse(optional["mesen_agent"])
+
     def test_missing_mesen_agent_remains_skipped(self):
         engine_root_value = os.environ.get("SFCLOC_ENGINE_ROOT")
         if not engine_root_value:
