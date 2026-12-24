@@ -6,6 +6,7 @@ It does not yet expose raw Snes9x VRAM/PPU memory through a generic API.
 """
 from __future__ import annotations
 
+import ctypes
 import hashlib
 import json
 import platform
@@ -16,6 +17,52 @@ from typing import Any
 
 class Snes9xCaptureError(RuntimeError):
     """Raised when a Stable-Retro/Snes9x capture cannot be verified."""
+
+
+class LibretroVideoRamReader:
+    """Read RETRO_MEMORY_VIDEO_RAM from the already-loaded libretro core.
+
+    Stable-Retro loads the core library before this reader is constructed.
+    Loading the same core path again obtains the current process's loaded module
+    handle; the reader only resolves the standard read-only memory exports.
+    """
+
+    RETRO_MEMORY_VIDEO_RAM = 3
+    EXPECTED_SNES_VRAM_BYTES = 65536
+
+    def __init__(self, core_path: str | Path):
+        try:
+            self._library = ctypes.CDLL(str(Path(core_path).resolve(strict=True)))
+            get_data = self._library.retro_get_memory_data
+            get_size = self._library.retro_get_memory_size
+        except (OSError, AttributeError) as exc:
+            raise Snes9xCaptureError(
+                f"Snes9x core does not expose libretro memory-read exports: {exc}"
+            ) from exc
+
+        get_data.argtypes = [ctypes.c_uint]
+        get_data.restype = ctypes.c_void_p
+        get_size.argtypes = [ctypes.c_uint]
+        get_size.restype = ctypes.c_size_t
+        self._get_data = get_data
+        self._get_size = get_size
+
+    def video_ram(self) -> bytes:
+        size = int(self._get_size(self.RETRO_MEMORY_VIDEO_RAM))
+        pointer = self._get_data(self.RETRO_MEMORY_VIDEO_RAM)
+        if not pointer or size <= 0:
+            raise Snes9xCaptureError(
+                "Snes9x core reports RETRO_MEMORY_VIDEO_RAM as unavailable"
+            )
+        if size != self.EXPECTED_SNES_VRAM_BYTES:
+            raise Snes9xCaptureError(
+                f"Snes9x core reports {size} VRAM bytes; expected "
+                f"{self.EXPECTED_SNES_VRAM_BYTES}"
+            )
+        payload = ctypes.string_at(pointer, size)
+        if len(payload) != size:
+            raise Snes9xCaptureError("Snes9x VRAM read returned an incomplete buffer")
+        return payload
 
 
 def sha256_file(path: Path) -> str:
@@ -73,6 +120,7 @@ def capture_snes9x_stable_retro(
     stable_retro_module=None,
     numpy_module=None,
     image_module=None,
+    memory_bridge=None,
 ) -> dict[str, Any]:
     """Boot a local Snes9x core, replay an optional route and write a capture manifest."""
     rom_input = Path(tested_rom_path).expanduser()
@@ -179,6 +227,36 @@ def capture_snes9x_stable_retro(
             "description": "Stable-Retro Snes9x final RGB framebuffer",
         })
 
+        vram_capture: dict[str, Any]
+        try:
+            reader = memory_bridge or LibretroVideoRamReader(core_path)
+            vram_bytes = reader.video_ram()
+            if not isinstance(vram_bytes, bytes) or len(vram_bytes) != 65536:
+                raise Snes9xCaptureError(
+                    "Stable-Retro Snes9x VRAM bridge must return exactly 65536 bytes"
+                )
+            vram_path = root / "vram.bin"
+            vram_path.write_bytes(vram_bytes)
+            vram_sha = sha256_file(vram_path)
+            artifacts.append({
+                "kind": "vram_dump",
+                "path": vram_path.name,
+                "sha256": vram_sha,
+                "description": "64 KiB RETRO_MEMORY_VIDEO_RAM from the active Snes9x core",
+            })
+            vram_capture = {
+                "status": "captured",
+                "memory_id": LibretroVideoRamReader.RETRO_MEMORY_VIDEO_RAM,
+                "size_bytes": len(vram_bytes),
+                "sha256": vram_sha,
+                "source": "retro_get_memory_data/retro_get_memory_size",
+            }
+        except (Snes9xCaptureError, OSError) as exc:
+            vram_capture = {
+                "status": "unavailable",
+                "reason": f"{type(exc).__name__}: {exc}",
+            }
+
         runtime_info = {
             "runner": "Stable-Retro",
             "stable_retro_version": str(getattr(stable_retro_module, "__version__", "unknown")).strip(),
@@ -191,10 +269,7 @@ def capture_snes9x_stable_retro(
             "resolution": list(emulator.get_resolution()),
             "framebuffer_shape": list(shape),
             "frames_replayed": frame_total,
-            "vram_capture": {
-                "status": "not_available_from_this_adapter",
-                "note": "No raw VRAM/PPU dump is claimed by the generic Stable-Retro runner.",
-            },
+            "vram_capture": vram_capture,
         }
         runtime_path = root / "runtime-info.json"
         runtime_sha = _write_json(runtime_path, runtime_info)
@@ -226,7 +301,7 @@ def capture_snes9x_stable_retro(
                 "A fresh Stable-Retro Snes9x instance was created for this capture.",
                 "The runner did not write emulated memory or CPU registers.",
                 "Controller route replay was " + ("enabled by explicit approval." if route_manifest["events"] else "not requested."),
-                "Raw VRAM/PPU memory was not captured by this adapter.",
+                "Raw VRAM is captured when the active core exposes the standard RETRO_MEMORY_VIDEO_RAM block; PPU registers/state are not captured by this adapter.",
             ],
         }
         manifest_path = root / "capture.json"
@@ -238,6 +313,7 @@ def capture_snes9x_stable_retro(
             "artifacts": artifacts,
             "route_id": route_manifest["route_id"],
             "frames_stepped": frame_total,
+            "vram_capture": vram_capture,
         }
     finally:
         if emulator is not None:
