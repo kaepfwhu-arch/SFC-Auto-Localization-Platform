@@ -11,6 +11,7 @@ from typing import Any
 
 from jsonschema import Draft202012Validator
 
+from .evidence import EvidenceStore, EvidenceStoreError
 from .state import ProjectStore, ProjectStoreError
 from .translation import (
     TranslationGatewayError,
@@ -138,6 +139,36 @@ def _validate_result(args: argparse.Namespace) -> int:
     return 0 if report["status"] == "done" else 2
 
 
+def _add_evidence(args: argparse.Namespace) -> int:
+    record = _read_json(args.record)
+    store = EvidenceStore(args.private_root, args.game_id)
+    added = store.add(record)
+    print(json.dumps({
+        "status": added["status"],
+        "game_id": added["game_id"],
+        "evidence_id": added["evidence_id"],
+    }, ensure_ascii=False, sort_keys=True))
+    return 0
+
+
+def _review_evidence(args: argparse.Namespace) -> int:
+    store = EvidenceStore(args.private_root, args.game_id)
+    updated = store.review(
+        args.evidence_id,
+        status=args.status,
+        reviewed_by=args.reviewed_by,
+        reviewed_at=args.reviewed_at,
+    )
+    print(json.dumps({
+        "status": updated["status"],
+        "game_id": updated["game_id"],
+        "evidence_id": updated["evidence_id"],
+        "reviewed_by": updated["reviewed_by"],
+        "reviewed_at": updated["reviewed_at"],
+    }, ensure_ascii=False, sort_keys=True))
+    return 0
+
+
 def _register_project(args: argparse.Namespace) -> int:
     manifest = _read_json(args.manifest)
     store = ProjectStore(args.private_root)
@@ -182,6 +213,27 @@ def build_parser() -> argparse.ArgumentParser:
         description="Package and validate SFC localization translation jobs.",
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
+
+    evidence_add = subparsers.add_parser(
+        "add-evidence",
+        help="Add a candidate/hypothesis evidence record to a private project.",
+    )
+    evidence_add.add_argument("--private-root", required=True)
+    evidence_add.add_argument("--game-id", required=True)
+    evidence_add.add_argument("--record", required=True, help="Evidence record JSON.")
+    evidence_add.set_defaults(handler=_add_evidence)
+
+    evidence_review = subparsers.add_parser(
+        "review-evidence",
+        help="Explicitly confirm or reject a candidate/hypothesis evidence record.",
+    )
+    evidence_review.add_argument("--private-root", required=True)
+    evidence_review.add_argument("--game-id", required=True)
+    evidence_review.add_argument("--evidence-id", required=True)
+    evidence_review.add_argument("--status", required=True, choices=["confirmed", "rejected"])
+    evidence_review.add_argument("--reviewed-by", required=True)
+    evidence_review.add_argument("--reviewed-at", help="Optional ISO-8601 timestamp with timezone.")
+    evidence_review.set_defaults(handler=_review_evidence)
 
     register = subparsers.add_parser(
         "register-project",
@@ -237,7 +289,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         return int(args.handler(args))
-    except (CliInputError, TranslationGatewayError, ProjectStoreError, OSError, ValueError, TypeError) as exc:
+    except (CliInputError, TranslationGatewayError, ProjectStoreError, EvidenceStoreError, OSError, ValueError, TypeError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 
