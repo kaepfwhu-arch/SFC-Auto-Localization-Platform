@@ -47,3 +47,10 @@ The reusable `sfcloc` engine can create and validate translation batches and per
 ## Development
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for subsystem boundaries and [docs/ROADMAP.md](docs/ROADMAP.md) for the staged implementation plan.
+## Implementation status
+
+- Project, stage-state and evidence schemas: initial version implemented and CI-validated.
+- sfcloc adapter: pinned to an exact public engine commit; synthetic LoROM integration tests exercise identity, stage execution, status preservation and source-ROM immutability.
+- Translation gateway: versioned job/result envelopes, content hashes and deterministic import checks; no AI provider is invoked by the platform yet.
+
+See [Engine Adapter](docs/ENGINE_ADAPTER.md), [Translation Gateway](docs/TRANSLATION_GATEWAY.md), and [Implementation Roadmap](docs/ROADMAP.md) for verified scope and remaining work.
