@@ -1,7 +1,6 @@
 """Baseline/candidate emulator-capture comparison with strict provenance checks."""
 from __future__ import annotations
 
-import hashlib
 import json
 from pathlib import Path
 from typing import Any
@@ -155,6 +154,10 @@ def compare_capture_packages(
     else:
         baseline_bytes = baseline_vram["path"].read_bytes()
         candidate_bytes = candidate_vram["path"].read_bytes()
+        if len(baseline_bytes) != 65536 or len(candidate_bytes) != 65536:
+            raise CaptureComparisonError(
+                "SNES VRAM artifacts must each contain exactly 65536 bytes"
+            )
         changed, ranges, truncated = _changed_ranges(baseline_bytes, candidate_bytes)
         vram = {
             "status": "compared",
