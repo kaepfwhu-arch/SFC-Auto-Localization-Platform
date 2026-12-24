@@ -16,10 +16,12 @@ Acceptance: public repository contains generic code/docs only; no ROMs, extracte
 
 - [x] Define the initial versioned project manifest schema (game ID, ROM identity, mapper, language, engine pin, workspace path; table/font profiles will be added as configuration schemas evolve).
 - [x] Define stage-state and evidence-record schemas.
+- [x] Preserve numbered stage attempt snapshots across retries.
+- [x] Add explicit, reasoned invalidation that cascades to recorded downstream dependents.
 - [x] Add a synthetic project manifest fixture in the schema and project-store tests.
 - [x] Add synthetic schema contract tests for required fields, malformed hashes, unknown properties, status vocabulary and evidence address domains. (Unknown stage IDs and illegal transitions still need runtime validator tests.)
 
-Acceptance: synthetic metadata can be registered in a private directory; stage transitions are constrained by the dependency catalog returned by the exact project-pinned engine commit; one stage can execute through the pinned adapter while the source ROM remains byte-identical.
+Acceptance: synthetic metadata can be registered in a private directory; stage transitions are constrained by the dependency catalog returned by the exact project-pinned engine commit; numbered attempts survive retries; explicit invalidation cascades to recorded dependents; one stage can execute through the pinned adapter while the source ROM remains byte-identical.
 
 ## Phase 2 — Engine adapter
 
@@ -92,4 +94,4 @@ Acceptance: every task is auditable, resumable, cancellable and cannot approve o
 
 ## Immediate next task
 
-Integrate optional Mesen/Snes9x capture adapters that create private artifact metadata for human review. Then add retry-attempt history and project-level invalidation rules for upstream changes without weakening the immutable done-stage policy. Keep provider integration behind explicit user-selected configuration. The platform remains an orchestration layer; it must not claim direct AI model execution without an explicitly configured provider.
+Integrate optional Mesen/Snes9x capture adapters that create private artifact metadata for human review, including screenshot/VRAM hashes and reproducible input-route metadata. Keep provider integration behind explicit user-selected configuration. The platform remains an orchestration layer; it must not claim direct AI model execution without an explicitly configured provider.
