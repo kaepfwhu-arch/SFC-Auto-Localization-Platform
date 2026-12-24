@@ -173,6 +173,7 @@ def _compare_captures(args: argparse.Namespace) -> int:
         "screenshot_diff_image": pixels.get("diff_image", {}).get("file_name"),
         "vram_status": report["vram"]["status"],
         "vram_differing_bytes": report["vram"].get("differing_bytes"),
+        "settings_fingerprint": report["compatibility"]["settings_fingerprint"],
         "report": str(args.report),
     }, ensure_ascii=False, sort_keys=True))
     return 0 if report["status"] == "done" else 3
@@ -189,6 +190,7 @@ def _capture_snes9x_stable_retro(args: argparse.Namespace) -> int:
         artifact_root=args.artifact_root,
         route=route,
         allow_controller_input=args.allow_controller_input,
+        settings_file=args.settings_file,
     )
     record = ingest_capture(
         private_root=args.private_root,
@@ -223,6 +225,7 @@ def _capture_mesen2_diz(args: argparse.Namespace) -> int:
         pipe_name=args.pipe_name,
         route=route,
         allow_controller_input=args.allow_controller_input,
+        settings_file=args.settings_file,
     )
     record = ingest_capture(
         private_root=args.private_root,
@@ -555,6 +558,7 @@ def build_parser() -> argparse.ArgumentParser:
     snes9x_capture.add_argument("--scene-id", required=True)
     snes9x_capture.add_argument("--artifact-root", required=True)
     snes9x_capture.add_argument("--route-json", help="Optional {route_id, events} JSON for deterministic controller replay.")
+    snes9x_capture.add_argument("--settings-file", help="Optional private emulator/core settings snapshot to fingerprint by SHA-256.")
     snes9x_capture.add_argument("--allow-controller-input", action="store_true", help="Explicitly allow route replay.")
     snes9x_capture.set_defaults(handler=_capture_snes9x_stable_retro)
 
@@ -572,6 +576,7 @@ def build_parser() -> argparse.ArgumentParser:
     mesen_capture.add_argument("--artifact-root", required=True, help="New/empty private directory for screenshots and dumps.")
     mesen_capture.add_argument("--pipe-name", required=True, help="Mesen2-Diz IPC pipe name.")
     mesen_capture.add_argument("--route-json", help="Optional {route_id, events} JSON for deterministic controller replay.")
+    mesen_capture.add_argument("--settings-file", help="Optional private Mesen2 settings snapshot to fingerprint by SHA-256.")
     mesen_capture.add_argument("--allow-controller-input", action="store_true", help="Explicitly allow replay; may advance game state or trigger game save logic.")
     mesen_capture.set_defaults(handler=_capture_mesen2_diz)
 
