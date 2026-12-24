@@ -119,7 +119,7 @@ class TranslationGatewayTests(unittest.TestCase):
     def test_control_code_glossary_and_line_width_failures_are_rejected(self):
         job = make_job()
         response = build_translation_result(
-            job, [{"id": "msg:001", "zh": "長長長長<LF>"}],
+            job, [{"id": "msg:001", "zh": "長長長長長<LF>"}],
         )
         engine_result = {
             "status": "failed",
