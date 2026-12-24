@@ -113,7 +113,7 @@ class Mesen2DizCaptureTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
-    def run_capture(self, transport, *, route=None, allow=False):
+    def run_capture(self, transport, *, route=None, allow=False, settings_file=None):
         output = self.root / "capture-output"
         return capture_mesen2_diz(
             tested_rom_path=self.tested_rom,
@@ -126,6 +126,7 @@ class Mesen2DizCaptureTests(unittest.TestCase):
             pipe_name="synthetic-test-pipe",
             route=route,
             allow_controller_input=allow,
+            settings_file=settings_file,
             transport=transport,
         )
 
@@ -158,6 +159,29 @@ class Mesen2DizCaptureTests(unittest.TestCase):
             "synthetic-mesen-capture-001"
         )
         self.assertEqual(stored, evidence)
+
+    def test_settings_file_is_fingerprinted_without_copying_its_path(self):
+        settings = self.root / "mesen-settings.json"
+        settings.write_text('{"videoFilter":"none","region":"NTSC"}', encoding="utf-8")
+        transport = FakeMesenTransport(self.tested_rom)
+        captured = self.run_capture(transport, settings_file=settings)
+        manifest = _load_capture_manifest(captured["manifest_path"])
+        self.assertEqual(
+            manifest["emulator"]["settings_sha256"],
+            sha(settings.read_bytes()),
+        )
+        self.assertNotIn(str(settings), json.dumps(manifest))
+
+    def test_settings_file_symlink_is_rejected(self):
+        settings = self.root / "settings.json"
+        settings.write_text("{}", encoding="utf-8")
+        link = self.root / "settings-link.json"
+        link.symlink_to(settings)
+        with self.assertRaisesRegex(MesenCaptureError, "settings file must not be a symbolic link"):
+            self.run_capture(
+                FakeMesenTransport(self.tested_rom),
+                settings_file=link,
+            )
 
     def test_controller_route_requires_explicit_opt_in_and_restores_input(self):
         transport = FakeMesenTransport(self.tested_rom)
