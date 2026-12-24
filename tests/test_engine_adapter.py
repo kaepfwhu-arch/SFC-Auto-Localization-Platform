@@ -7,11 +7,13 @@ import os
 import subprocess
 import sys
 import tempfile
+import zlib
 import unittest
 from unittest.mock import patch
 from pathlib import Path
 
 from sfc_platform.engine import SfclocEngineAdapter
+from sfc_platform.state import ProjectStore, ProjectStoreError
 from sfc_platform.translation import (
     build_translation_result,
     package_engine_export,
@@ -245,6 +247,100 @@ lua = ["scripts/acceptance.lua"]
                 self.assertIn("NOT performed", result["notes"][0])
 
             self.assertEqual(hashlib.sha256(rom_path.read_bytes()).hexdigest(), digest)
+
+    def test_real_pinned_engine_catalog_gates_actual_stage_dependencies(self):
+        engine_root_value = os.environ.get("SFCLOC_ENGINE_ROOT")
+        if not engine_root_value:
+            self.skipTest("SFCLOC_ENGINE_ROOT is not configured")
+        adapter = SfclocEngineAdapter(
+            Path(engine_root_value).resolve(), ENGINE_REPOSITORY, ENGINE_COMMIT,
+        )
+        catalog_response = adapter.list_stages()
+        self.assertEqual(catalog_response["status"], "done", catalog_response["notes"])
+        by_id = {row["id"]: row for row in catalog_response["stages"]}
+        self.assertIn("locate_text", by_id)
+        self.assertIn("analyze", by_id["locate_text"]["requires"])
+
+        original = synthetic_lorom()
+        digest = hashlib.sha256(original).hexdigest()
+        manifest = {
+            "schema_version": 1,
+            "game_id": "engine-catalog-fixture",
+            "title": "Pinned Engine Catalog Fixture",
+            "source_language": "ja-JP",
+            "target_language": "zh-Hant-TW",
+            "rom": {
+                "file_name": "synthetic-only.sfc",
+                "size_bytes": len(original),
+                "crc32": f"{zlib.crc32(original) & 0xFFFFFFFF:08X}",
+                "sha256": digest,
+                "mapper": "LoROM",
+            },
+            "engine": {
+                "repository": ENGINE_REPOSITORY,
+                "commit": ENGINE_COMMIT,
+                "engine_name": "sfcloc",
+            },
+            "workspace": "./private-workspace/engine-catalog-fixture",
+        }
+        with tempfile.TemporaryDirectory() as temp:
+            store = ProjectStore(Path(temp) / "private-projects")
+            store.register(manifest)
+            registered = store.register_stage_catalog(
+                manifest["game_id"], catalog_response,
+            )
+            self.assertEqual(registered["engine"]["commit"], ENGINE_COMMIT)
+            self.assertEqual(registered["catalog_sha256"], store.get_stage_catalog(
+                manifest["game_id"]
+            )["catalog_sha256"])
+
+            with self.assertRaisesRegex(
+                ProjectStoreError, "requires done prerequisites: analyze"
+            ):
+                store.transition(
+                    manifest["game_id"],
+                    stage_id="locate_text",
+                    next_status="ready",
+                    engine_commit=ENGINE_COMMIT,
+                )
+
+            def complete(stage_id: str, stamp: str):
+                store.transition(
+                    manifest["game_id"], stage_id=stage_id, next_status="ready",
+                    engine_commit=ENGINE_COMMIT, occurred_at=stamp,
+                )
+                store.transition(
+                    manifest["game_id"], stage_id=stage_id, next_status="running",
+                    engine_commit=ENGINE_COMMIT,
+                    input_hashes={"source_rom": digest}, occurred_at=stamp,
+                )
+                store.transition(
+                    manifest["game_id"], stage_id=stage_id, next_status="done",
+                    engine_commit=ENGINE_COMMIT,
+                    input_hashes={"source_rom": digest}, occurred_at=stamp,
+                )
+
+            complete("identify", "2026-12-24T05:10:00Z")
+            with self.assertRaisesRegex(
+                ProjectStoreError, "requires done prerequisites: analyze"
+            ):
+                store.transition(
+                    manifest["game_id"],
+                    stage_id="locate_text",
+                    next_status="ready",
+                    engine_commit=ENGINE_COMMIT,
+                )
+            complete("analyze", "2026-12-24T05:11:00Z")
+            updated = store.transition(
+                manifest["game_id"],
+                stage_id="locate_text",
+                next_status="ready",
+                engine_commit=ENGINE_COMMIT,
+                occurred_at="2026-12-24T05:12:00Z",
+            )
+            self.assertEqual(updated["stages"]["identify"]["status"], "done")
+            self.assertEqual(updated["stages"]["analyze"]["status"], "done")
+            self.assertEqual(updated["stages"]["locate_text"]["status"], "ready")
 
     def test_translation_job_export_and_result_validation(self):
         engine_root_value = os.environ.get("SFCLOC_ENGINE_ROOT")
