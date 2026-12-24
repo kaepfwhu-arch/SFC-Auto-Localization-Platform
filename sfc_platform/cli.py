@@ -172,7 +172,7 @@ def _capture_snes9x_stable_retro(args: argparse.Namespace) -> int:
         "frames_stepped": captured["frames_stepped"],
         "artifact_count": len(captured["artifacts"]),
         "artifact_hashes": record["artifact_hashes"],
-        "vram_capture": "not_available_from_this_adapter",
+        "vram_capture": captured["vram_capture"],
     }, ensure_ascii=False, sort_keys=True))
     return 0
 
