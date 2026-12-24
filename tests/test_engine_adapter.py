@@ -170,6 +170,10 @@ class PinnedEngineIntegrationTests(unittest.TestCase):
                 ENGINE_COMMIT,
                 python_executable=str(wrapper),
             )
+            # Validate the engine checkout while Git is reachable. The isolated
+            # child interpreter then runs with no PATH entries or site packages.
+            identity = adapter._identity()
+            adapter._identity = lambda: identity
 
             with patch.dict(os.environ, {"PATH": str(empty_path), "SFCLOC_MESEN_AGENT": ""}):
                 result = adapter.doctor()
