@@ -33,6 +33,21 @@ MANIFEST = {
     },
     "workspace": "./private-workspace/cli-project",
 }
+STAGE_LIST = {
+    "status": "done",
+    "engine": {
+        "name": "sfcloc",
+        "version": "0.1.0",
+        "repository": "sierbttoto/sfc-localization-harness-ci",
+        "commit": ENGINE_COMMIT,
+    },
+    "stages": [
+        {"id": "identify", "requires": [], "description": "Identify ROM"},
+        {"id": "analyze", "requires": ["identify"], "description": "Analyze ROM"},
+        {"id": "extract", "requires": ["analyze"], "description": "Extract text"},
+    ],
+}
+
 
 
 def write_json(path: Path, value) -> Path:
@@ -78,6 +93,13 @@ class ProjectCliTests(unittest.TestCase):
                 "--private-root", str(private_root),
             ])
             self.assertEqual(code, 0)
+            stage_list_path = write_json(root / "engine-stages.json", STAGE_LIST)
+            self.assertEqual(main([
+                "register-stage-catalog",
+                "--private-root", str(private_root),
+                "--game-id", MANIFEST["game_id"],
+                "--engine-stage-list", str(stage_list_path),
+            ]), 0)
 
             common = [
                 "transition-stage",
@@ -110,6 +132,43 @@ class ProjectCliTests(unittest.TestCase):
             self.assertEqual(state["stages"]["analyze"]["status"], "done")
             self.assertEqual(state["stages"]["analyze"]["output_hashes"]["analysis/rom_info.json"], "b" * 64)
 
+    def test_register_stage_catalog_and_block_dependent_stage(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            private_root = root / "private-projects"
+            manifest = write_json(root / "manifest.json", MANIFEST)
+            self.assertEqual(main([
+                "register-project",
+                "--manifest", str(manifest),
+                "--private-root", str(private_root),
+            ]), 0)
+            stage_list_path = write_json(root / "engine-stages.json", STAGE_LIST)
+            output = StringIO()
+            with redirect_stdout(output):
+                code = main([
+                    "register-stage-catalog",
+                    "--private-root", str(private_root),
+                    "--game-id", MANIFEST["game_id"],
+                    "--engine-stage-list", str(stage_list_path),
+                ])
+            self.assertEqual(code, 0, output.getvalue())
+            catalog = ProjectStore(private_root).get_stage_catalog(MANIFEST["game_id"])
+            self.assertEqual(catalog["engine"]["commit"], ENGINE_COMMIT)
+            self.assertEqual(len(catalog["stages"]), 3)
+
+            stderr = StringIO()
+            with redirect_stderr(stderr):
+                blocked = main([
+                    "transition-stage",
+                    "--private-root", str(private_root),
+                    "--game-id", MANIFEST["game_id"],
+                    "--stage-id", "analyze",
+                    "--status", "ready",
+                    "--engine-commit", ENGINE_COMMIT,
+                ])
+            self.assertEqual(blocked, 2)
+            self.assertIn("requires done prerequisites: identify", stderr.getvalue())
+
     def test_transition_stage_cli_rejects_illegal_direct_completion(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -119,6 +178,13 @@ class ProjectCliTests(unittest.TestCase):
                 "register-project",
                 "--manifest", str(manifest),
                 "--private-root", str(private_root),
+            ]), 0)
+            stage_list_path = write_json(root / "engine-stages.json", STAGE_LIST)
+            self.assertEqual(main([
+                "register-stage-catalog",
+                "--private-root", str(private_root),
+                "--game-id", MANIFEST["game_id"],
+                "--engine-stage-list", str(stage_list_path),
             ]), 0)
 
             stderr = StringIO()
