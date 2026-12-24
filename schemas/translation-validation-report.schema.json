@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SFC Localization Translation Validation Report",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["status", "job_id", "accepted", "problems", "deferred_checks"],
+  "properties": {
+    "status": {"enum": ["done", "failed"]},
+    "job_id": {"type": "string", "minLength": 1},
+    "accepted": {
+      "type": "object",
+      "additionalProperties": {"type": "string"}
+    },
+    "problems": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {"type": "string"}
+    },
+    "deferred_checks": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {"type": "string"}
+    }
+  }
+}
