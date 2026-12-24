@@ -21,7 +21,9 @@ def _canonical(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
 
 
-def _manifest_artifacts(manifest: dict[str, Any], root: str | Path) -> dict[str, dict[str, Any]]:
+def _manifest_artifacts(
+    manifest: dict[str, Any], root: str | Path
+) -> dict[str, list[dict[str, Any]]]:
     root_input = Path(root).expanduser()
     if root_input.is_symlink():
         raise CaptureComparisonError("artifact root must not be a symbolic link")
@@ -32,28 +34,49 @@ def _manifest_artifacts(manifest: dict[str, Any], root: str | Path) -> dict[str,
     if not resolved_root.is_dir():
         raise CaptureComparisonError(f"artifact root is not a directory: {resolved_root}")
 
-    result: dict[str, dict[str, Any]] = {}
+    result: dict[str, list[dict[str, Any]]] = {}
+    seen_paths: set[str] = set()
     for item in manifest["artifacts"]:
         kind = item["kind"]
-        if kind in result:
-            raise CaptureComparisonError(f"capture contains duplicate artifact kind: {kind}")
+        relative_path = item["path"]
+        if relative_path in seen_paths:
+            raise CaptureComparisonError(
+                f"capture contains duplicate artifact path: {relative_path}"
+            )
+        seen_paths.add(relative_path)
         try:
-            path = _artifact_path(resolved_root, item["path"])
+            path = _artifact_path(resolved_root, relative_path)
             digest = _sha256_file(path, label=f"{kind} artifact")
         except CaptureIntakeError as exc:
             raise CaptureComparisonError(str(exc)) from exc
         declared = item.get("sha256")
         if declared is not None and declared != digest:
-            raise CaptureComparisonError(f"{kind} artifact SHA-256 mismatch: {item['path']}")
-        result[kind] = {
+            raise CaptureComparisonError(f"{kind} artifact SHA-256 mismatch: {relative_path}")
+        result.setdefault(kind, []).append({
             "path": path,
-            "relative_path": item["path"],
+            "relative_path": relative_path,
             "sha256": digest,
             "size_bytes": path.stat().st_size,
-        }
-    if "screenshot" not in result:
-        raise CaptureComparisonError("both captures must include a screenshot artifact")
+        })
+
+    screenshots = result.get("screenshot", [])
+    if len(screenshots) != 1:
+        raise CaptureComparisonError(
+            "each capture must contain exactly one screenshot artifact"
+        )
+    for kind in ("vram_dump",):
+        if len(result.get(kind, [])) > 1:
+            raise CaptureComparisonError(
+                f"each capture may contain at most one {kind} artifact"
+            )
     return result
+
+
+def _single_artifact(
+    artifacts: dict[str, list[dict[str, Any]]], kind: str
+) -> dict[str, Any] | None:
+    items = artifacts.get(kind, [])
+    return items[0] if items else None
 
 
 def _changed_ranges(left: bytes, right: bytes, *, max_ranges: int = 64) -> tuple[int, list[dict[str, int]], bool]:
@@ -124,8 +147,9 @@ def compare_capture_packages(
     baseline_files = _manifest_artifacts(baseline, baseline_artifact_root)
     candidate_files = _manifest_artifacts(candidate, candidate_artifact_root)
 
-    baseline_screen = baseline_files["screenshot"]
-    candidate_screen = candidate_files["screenshot"]
+    baseline_screen = _single_artifact(baseline_files, "screenshot")
+    candidate_screen = _single_artifact(candidate_files, "screenshot")
+    assert baseline_screen is not None and candidate_screen is not None
     screenshot = {
         "status": "compared",
         "baseline_sha256": baseline_screen["sha256"],
@@ -136,8 +160,8 @@ def compare_capture_packages(
         "comparison_scope": "file_sha256_only",
     }
 
-    baseline_vram = baseline_files.get("vram_dump")
-    candidate_vram = candidate_files.get("vram_dump")
+    baseline_vram = _single_artifact(baseline_files, "vram_dump")
+    candidate_vram = _single_artifact(candidate_files, "vram_dump")
     vram: dict[str, Any]
     if baseline_vram is None and candidate_vram is None:
         vram = {
