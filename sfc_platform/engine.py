@@ -114,10 +114,15 @@ def main():
         from sfcloc.patch import apply_bps
         patch = Path(request["patch_path"]).read_bytes()
         base = Path(request["base_rom_path"]).read_bytes()
+        base_sha256 = hashlib.sha256(base).hexdigest()
+        if base_sha256 != project["source_rom_sha256"].lower():
+            raise RuntimeError("BPS base ROM SHA-256 does not match project manifest")
         target = apply_bps(patch, base)
         actual = hashlib.sha256(target).hexdigest()
         expected = request["expected_target_sha256"].lower()
         return {"status": "done" if actual == expected else "failed",
+                "base_rom_sha256": base_sha256,
+                "patch_sha256": hashlib.sha256(patch).hexdigest(),
                 "actual_target_sha256": actual, "expected_target_sha256": expected,
                 "verified": actual == expected}
 
