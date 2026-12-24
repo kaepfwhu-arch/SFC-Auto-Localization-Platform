@@ -63,6 +63,14 @@ Only confirmed evidence bound to the same project and original source-ROM hash c
 
 The generic `ingest-capture` command remains available for trusted external runners. Intake verifies the manifest schema, project/source-ROM identity, tested-ROM SHA-256, route ordering, artifact path containment, symbolic-link restrictions and every artifact SHA-256. A screenshot is mandatory.
 
+## Baseline/candidate comparison
+
+The `compare-captures` CLI compares two private capture packages only after checking that game ID, registered source-ROM SHA-256, scene ID, full emulator/core identity and input-route manifest are identical. The loaded/tested ROM hashes are recorded separately and are expected to differ when comparing a candidate build against the original baseline.
+
+The report compares screenshot artifact hashes (file equality only) and, when both sides contain exactly 64 KiB VRAM artifacts, counts changed VRAM bytes and lists contiguous offset ranges. If one or both captures lack VRAM, the report is `partial`; the command does not silently treat missing VRAM as a match. The report schema is `schemas/capture-comparison-report.schema.json`.
+
+Capture schema v1 does not record a full emulator-settings fingerprint. The report marks settings as `not_recorded`, so matching emulator/core version and route is necessary but not sufficient to prove identical rendering options. Screenshot pixel-level difference images, Snes9x PPU-register capture and settings fingerprinting remain future work. The byte report does not infer whether changed VRAM is correct; a reviewer still needs to inspect the actual private captures.
+
 ## Verification boundary and known gaps
 
 The Mesen2-Diz and Stable-Retro runners are local execution tools, not proof that a real game passed acceptance. Intake verifies files and provenance values; it cannot independently prove that a claimed scene was displayed or that a user-supplied route accurately describes the actions performed. The Mesen runner gets runtime state from the attached emulator; the Stable-Retro runner gets a framebuffer, core identity and a 64 KiB VRAM block when the core exposes the standard memory API.
