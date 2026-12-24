@@ -36,10 +36,11 @@ Acceptance: the platform can inspect and run a synthetic project through the pin
 ## Phase 3 — Translation gateway
 
 - [x] Add versioned translation-job and translation-result JSON Schemas.
-- [x] Add deterministic job/result envelope builders tied to project ID, engine commit and source ROM SHA-256.
+- [x] Add deterministic job/result envelopes tied to project ID, engine commit, source ROM SHA-256 and canonical batch-content SHA-256; retain the original engine batch-file hash when available.
 - [x] Validate expected, missing, duplicate and unknown IDs; reject empty results and stale job metadata.
 - [x] Reuse the pinned engine's control-code validation and add gateway checks for per-line max_cells and job glossary terms.
-- [ ] Add a stable machine-readable validation report and schema migration/version compatibility tests.
+- [x] Add a stable, deterministic validation report with its own JSON Schema and sorted problem codes.
+- [ ] Add schema migration/version compatibility tests for future envelope versions.
 - [ ] Complete project-wide Taiwan usage, terminology and target-table byte-budget acceptance through the existing terminology/build gates.
 - [ ] Add optional provider integrations only after explicit provider selection and secret configuration.
 
@@ -86,4 +87,4 @@ Acceptance: every task is auditable, resumable, cancellable and cannot approve o
 
 ## Immediate next task
 
-Complete the remaining font/interpreter failure-path checks and add deterministic translation import reports, then connect the translation gateway to an explicitly selected provider only if authorized. The platform remains an orchestration layer; it must not claim direct AI model execution without an explicitly configured provider.
+Complete the remaining font/interpreter failure-path checks and schema-version compatibility tests, then connect the translation gateway to an explicitly selected provider only if authorized. The platform remains an orchestration layer; it must not claim direct AI model execution without an explicitly configured provider.
