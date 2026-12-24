@@ -1,14 +1,17 @@
 """Synthetic tests for the Stable-Retro/Snes9x local capture adapter."""
 from __future__ import annotations
 
+import ctypes
 import hashlib
 import json
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from sfc_platform.capture import _load_capture_manifest, ingest_capture
 from sfc_platform.snes9x_stable_retro import (
+    LibretroVideoRamReader,
     Snes9xCaptureError,
     capture_snes9x_stable_retro,
 )
@@ -20,6 +23,28 @@ ENGINE_COMMIT = "5c212c2f27583024f18d13d679ee508bfc158010"
 
 def sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
+
+
+class FakeExport:
+    def __init__(self, function):
+        self.function = function
+        self.argtypes = None
+        self.restype = None
+
+    def __call__(self, *args):
+        return self.function(*args)
+
+
+class FakeCoreLibrary:
+    def __init__(self, payload):
+        self.buffer = ctypes.create_string_buffer(payload)
+        pointer = ctypes.addressof(self.buffer)
+        self.retro_get_memory_data = FakeExport(
+            lambda region: pointer if region == 3 else 0
+        )
+        self.retro_get_memory_size = FakeExport(
+            lambda region: len(payload) if region == 3 else 0
+        )
 
 
 class FakeRgb:
@@ -107,6 +132,51 @@ class FakeStableRetro:
     def RetroEmulator(self, rom_path):
         self.emulator = FakeSnes9xEmulator(rom_path)
         return self.emulator
+
+
+class LibretroVideoRamReaderTests(unittest.TestCase):
+    def test_reads_exact_video_ram_region_through_libretro_exports(self):
+        payload = bytes((index % 256 for index in range(65536)))
+        fake_library = FakeCoreLibrary(payload)
+        with patch(
+            "sfc_platform.snes9x_stable_retro.ctypes.CDLL",
+            return_value=fake_library,
+        ) as load_library:
+            with tempfile.TemporaryDirectory() as temp:
+                core = Path(temp) / "snes9x_libretro.so"
+                core.write_bytes(b"synthetic shared library marker")
+                reader = LibretroVideoRamReader(core)
+                actual = reader.video_ram()
+        load_library.assert_called_once()
+        self.assertEqual(actual, payload)
+        self.assertEqual(len(actual), 65536)
+
+    def test_rejects_wrong_video_ram_size(self):
+        fake_library = FakeCoreLibrary(b"short-vram")
+        with patch(
+            "sfc_platform.snes9x_stable_retro.ctypes.CDLL",
+            return_value=fake_library,
+        ):
+            with tempfile.TemporaryDirectory() as temp:
+                core = Path(temp) / "snes9x_libretro.so"
+                core.write_bytes(b"synthetic shared library marker")
+                reader = LibretroVideoRamReader(core)
+                with self.assertRaisesRegex(Snes9xCaptureError, "expected 65536"):
+                    reader.video_ram()
+
+    def test_missing_libretro_memory_exports_are_reported(self):
+        class EmptyLibrary:
+            pass
+
+        with patch(
+            "sfc_platform.snes9x_stable_retro.ctypes.CDLL",
+            return_value=EmptyLibrary(),
+        ):
+            with tempfile.TemporaryDirectory() as temp:
+                core = Path(temp) / "snes9x_libretro.so"
+                core.write_bytes(b"synthetic shared library marker")
+                with self.assertRaisesRegex(Snes9xCaptureError, "does not expose"):
+                    LibretroVideoRamReader(core)
 
 
 class StableRetroCaptureTests(unittest.TestCase):
