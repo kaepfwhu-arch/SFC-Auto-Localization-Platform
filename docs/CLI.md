@@ -104,3 +104,22 @@ python -m sfc_platform register-stage-catalog \
 The platform checks the catalog engine repository/name/commit against the project manifest, validates every stage ID and dependency, rejects missing/duplicate/self references and cycles, and stores a canonical catalog SHA-256 in the private project directory.
 
 transition-stage now requires this catalog. A stage cannot enter ready/running/done until every declared prerequisite has status done. A missing or skipped prerequisite is not treated as success.
+
+## Execute one stage
+
+The execute-stage command reads the registered project manifest and stage catalog, rechecks the current engine checkout and ROM identity, enforces prerequisites, runs exactly one stage through the pinned adapter, and records the returned status/output hashes.
+
+~~~bash
+python -m sfc_platform execute-stage \
+  --private-root "$HOME/sfc-localization-private/projects" \
+  --game-id synthetic-fixture \
+  --engine-root .engine/sfc-localization-harness-ci \
+  --game-dir ./private/games/synthetic-fixture \
+  --rom-path ./private/roms/synthetic-only.sfc \
+  --workspace ./private/workspaces/synthetic-fixture \
+  --stage-id identify
+~~~
+
+The ROM filename, size, CRC32, SHA-256 and mapper are checked against the manifest. The original source ROM is never used as the build output; the adapter executes the engine stage in the supplied private workspace and verifies that the source SHA-256 is unchanged.
+
+Run one stage per command. Only stages whose declared prerequisites are all done can start. A stage returning waiting, skipped, blocked or not_implemented is recorded with that exact status and exits with code 3; a completed stage exits 0; invalid input or failed stage exits 2. A done stage cannot be silently rerun.
