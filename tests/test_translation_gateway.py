@@ -112,6 +112,12 @@ class TranslationGatewayTests(unittest.TestCase):
         self.assertEqual(report["status"], "done")
         self.assertEqual(report["accepted"], {"msg:001": "愛<END>"})
         self.assertEqual(report["problems"], [])
+        report_schema = load_validator("translation-validation-report.schema.json")
+        self.assertEqual(list(report_schema.iter_errors(report)), [])
+        repeated = validate_translation_result(
+            job, response, engine_ok({"msg:001": "愛<END>"}),
+        )
+        self.assertEqual(report, repeated)
         self.assertIn(
             "encoded byte budgets are checked by the sfcloc build gate",
             report["deferred_checks"],
@@ -139,6 +145,9 @@ class TranslationGatewayTests(unittest.TestCase):
         self.assertIn("unknown-id:not-in-job", report["problems"])
         self.assertIn("metadata-mismatch:source_rom_sha256", report["problems"])
         self.assertIn("metadata-mismatch:batch_sha256", report["problems"])
+        report_schema = load_validator("translation-validation-report.schema.json")
+        self.assertEqual(list(report_schema.iter_errors(report)), [])
+        self.assertEqual(report["problems"], sorted(report["problems"]))
 
         missing = build_translation_result(job, [])
         missing_report = validate_translation_result(job, missing, engine_ok({}))
