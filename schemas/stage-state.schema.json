@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SFC Localization Stage State",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "game_id", "source_rom_sha256", "stages"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "game_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{1,62}$"},
+    "source_rom_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "stages": {"type": "object", "additionalProperties": {"$ref": "#/$defs/stage"}},
+    "updated_at": {"type": "string", "format": "date-time"}
+  },
+  "$defs": {
+    "stage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "engine_commit", "input_hashes", "output_hashes", "notes"],
+      "properties": {
+        "status": {"enum": ["pending", "ready", "running", "done", "failed", "blocked", "waiting", "skipped", "not_implemented"]},
+        "engine_commit": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+        "started_at": {"type": ["string", "null"], "format": "date-time"},
+        "completed_at": {"type": ["string", "null"], "format": "date-time"},
+        "command": {"type": "string"},
+        "input_hashes": {"type": "object", "additionalProperties": {"type": "string", "pattern": "^[0-9a-f]{64}$"}},
+        "output_hashes": {"type": "object", "additionalProperties": {"type": "string", "pattern": "^[0-9a-f]{64}$"}},
+        "evidence_ids": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
+        "notes": {"type": "array", "items": {"type": "string"}}
+      }
+    }
+  }
+}
