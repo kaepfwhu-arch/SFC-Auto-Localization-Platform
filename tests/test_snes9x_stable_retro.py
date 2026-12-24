@@ -1,0 +1,223 @@
+"""Synthetic tests for the Stable-Retro/Snes9x local capture adapter."""
+from __future__ import annotations
+
+import hashlib
+import tempfile
+import unittest
+from pathlib import Path
+
+from sfc_platform.capture import _load_capture_manifest, ingest_capture
+from sfc_platform.snes9x_stable_retro import (
+    Snes9xCaptureError,
+    capture_snes9x_stable_retro,
+)
+from sfc_platform.state import ProjectStore
+
+
+ENGINE_COMMIT = "5c212c2f27583024f18d13d679ee508bfc158010"
+
+
+def sha(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+class FakeRgb:
+    shape = (224, 256, 3)
+
+
+class FakeNumpy:
+    uint8 = "uint8"
+
+    @staticmethod
+    def zeros(length, dtype=None):
+        return [0] * length
+
+    @staticmethod
+    def asarray(value, dtype=None):
+        return value
+
+
+class FakeImage:
+    def __init__(self, rgb):
+        self.rgb = rgb
+
+    def save(self, path):
+        Path(path).write_bytes(b"synthetic Snes9x framebuffer PNG")
+
+
+class FakeImageModule:
+    @staticmethod
+    def fromarray(rgb, mode="RGB"):
+        if mode != "RGB":
+            raise AssertionError("unexpected image mode")
+        return FakeImage(rgb)
+
+
+class FakeSnes9xEmulator:
+    def __init__(self, rom_path):
+        self.rom_path = rom_path
+        self.steps = 0
+        self.masks = []
+
+    def set_button_mask(self, mask, player):
+        self.masks.append((list(mask), player))
+
+    def step(self):
+        self.steps += 1
+
+    def get_screen(self):
+        return FakeRgb()
+
+    def get_resolution(self):
+        return (256, 224)
+
+
+class FakeStableRetro:
+    __version__ = "1.0.2"
+
+    def __init__(self, core_path):
+        self.core_path = core_path
+        self.emulator = None
+
+    def get_romfile_system(self, rom_path):
+        return "SNES"
+
+    def get_system_info(self, system):
+        return {
+            "lib": "snes9x",
+            "version": "1.62",
+            "buttons": [
+                "B", "Y", "SELECT", "START", "UP", "DOWN",
+                "LEFT", "RIGHT", "A", "X", "L", "R",
+            ],
+        }
+
+    def get_core_path(self, system):
+        return str(self.core_path)
+
+    def RetroEmulator(self, rom_path):
+        self.emulator = FakeSnes9xEmulator(rom_path)
+        return self.emulator
+
+
+class StableRetroCaptureTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.tested_rom = self.root / "candidate-only.sfc"
+        self.tested_rom.write_bytes(b"synthetic Snes9x candidate ROM")
+        self.original_rom = b"synthetic registered source ROM"
+        self.source_sha = sha(self.original_rom)
+        self.core_path = self.root / "snes9x_libretro.so"
+        self.core_path.write_bytes(b"synthetic fake core binary")
+        self.private_root = self.root / "private-projects"
+        self.project = {
+            "schema_version": 1,
+            "game_id": "snes9x-capture-fixture",
+            "title": "Synthetic Snes9x Capture Fixture",
+            "source_language": "ja-JP",
+            "target_language": "zh-Hant-TW",
+            "rom": {
+                "file_name": "source-only.sfc",
+                "size_bytes": len(self.original_rom),
+                "crc32": "00000000",
+                "sha256": self.source_sha,
+                "mapper": "LoROM",
+            },
+            "engine": {
+                "repository": "sierbttoto/sfc-localization-harness-ci",
+                "commit": ENGINE_COMMIT,
+            },
+            "workspace": "./private-workspace/snes9x-capture-fixture",
+        }
+        ProjectStore(self.private_root).register(self.project)
+        self.stable = FakeStableRetro(self.core_path)
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def run_capture(self, route=None, allow=False):
+        return capture_snes9x_stable_retro(
+            tested_rom_path=self.tested_rom,
+            source_rom_sha256=self.source_sha,
+            game_id=self.project["game_id"],
+            capture_id="synthetic-snes9x-capture-001",
+            scene_id="synthetic-title-screen",
+            artifact_root=self.root / "capture-output",
+            route=route,
+            allow_controller_input=allow,
+            stable_retro_module=self.stable,
+            numpy_module=FakeNumpy(),
+            image_module=FakeImageModule(),
+        )
+
+    def test_fresh_snes9x_session_captures_frame_and_core_provenance(self):
+        captured = self.run_capture()
+        manifest = _load_capture_manifest(captured["manifest_path"])
+        self.assertEqual(manifest["emulator"]["name"], "Snes9x")
+        self.assertEqual(manifest["emulator"]["core_name"], "snes9x")
+        self.assertEqual(manifest["input_route"]["initial_state"], "power_on")
+        self.assertEqual(captured["frames_stepped"], 0)
+        self.assertTrue((self.root / "capture-output" / "screenshot.png").is_file())
+        runtime = (self.root / "capture-output" / "runtime-info.json").read_text(encoding="utf-8")
+        self.assertIn('"core_sha256"', runtime)
+        self.assertIn('"vram_capture"', runtime)
+        self.assertIn("not_available_from_this_adapter", runtime)
+
+        evidence = ingest_capture(
+            private_root=self.private_root,
+            game_id=self.project["game_id"],
+            manifest_path=captured["manifest_path"],
+            artifact_root=captured["artifact_root"],
+            tested_rom_path=self.tested_rom,
+        )
+        self.assertEqual(evidence["status"], "candidate")
+        self.assertEqual(evidence["capture"]["emulator"]["name"], "Snes9x")
+
+    def test_route_replay_requires_opt_in_and_maps_core_buttons(self):
+        route = {
+            "route_id": "synthetic-start-route",
+            "events": [
+                {"frame": 2, "buttons": ["start"], "duration_frames": 1},
+                {"frame": 3, "buttons": ["A"], "duration_frames": 2},
+            ],
+        }
+        with self.assertRaisesRegex(Snes9xCaptureError, "explicit allow_controller_input"):
+            self.run_capture(route=route, allow=False)
+        captured = self.run_capture(route=route, allow=True)
+        self.assertEqual(captured["frames_stepped"], 5)
+        self.assertEqual(self.stable.emulator.steps, 5)
+        self.assertEqual(self.stable.emulator.masks[2][0], 0)
+        self.assertEqual(self.stable.emulator.masks[3][0], 1)
+        self.assertEqual(self.stable.emulator.masks[3][1], 0)
+        self.assertEqual(self.stable.emulator.masks[-1][0], 0)
+
+    def test_unknown_core_and_unknown_button_fail_closed(self):
+        class WrongCore(FakeStableRetro):
+            def get_system_info(self, system):
+                return {"lib": "other-core", "buttons": ["A"]}
+
+        wrong = WrongCore(self.core_path)
+        with self.assertRaisesRegex(Snes9xCaptureError, "not the Snes9x core"):
+            capture_snes9x_stable_retro(
+                tested_rom_path=self.tested_rom,
+                source_rom_sha256=self.source_sha,
+                game_id=self.project["game_id"],
+                capture_id="wrong-core-test",
+                scene_id="scene",
+                artifact_root=self.root / "wrong-core-output",
+                stable_retro_module=wrong,
+                numpy_module=FakeNumpy(),
+                image_module=FakeImageModule(),
+            )
+
+        route = {
+            "route_id": "unsupported-button",
+            "events": [{"frame": 0, "buttons": ["Z"], "duration_frames": 1}],
+        }
+        with self.assertRaisesRegex(Snes9xCaptureError, "not supported"):
+            self.run_capture(route=route, allow=True)
+
+
+if __name__ == "__main__":
+    unittest.main()
