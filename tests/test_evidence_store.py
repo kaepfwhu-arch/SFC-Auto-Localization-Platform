@@ -150,6 +150,23 @@ class EvidenceStoreTests(unittest.TestCase):
             store = self.make_store(Path(temp))
             record = evidence_record()
             record["artifact_hashes"] = {"capture.png": "c" * 64}
+            record["capture"] = {
+                "schema_version": 1,
+                "tested_rom_sha256": "d" * 64,
+                "captured_at": "2026-12-24T06:00:00Z",
+                "scene_id": "synthetic-title",
+                "emulator": {"name": "Mesen2", "version": "2.1.1"},
+                "input_route": {
+                    "route_id": "power-on",
+                    "initial_state": "power_on",
+                    "events": [],
+                },
+                "artifacts": [{
+                    "kind": "screenshot",
+                    "path": "capture.png",
+                    "sha256": "c" * 64,
+                }],
+            }
             store.add(record)
 
             with self.assertRaisesRegex(EvidenceStoreError, "must be confirmed"):
@@ -185,6 +202,24 @@ class EvidenceStoreTests(unittest.TestCase):
             with self.assertRaisesRegex(EvidenceStoreError, "artifact_hashes"):
                 store.validate_references(
                     [no_artifact["evidence_id"]], require_artifacts=True
+                )
+
+            broken = copy_record = dict(confirmed)
+            broken["capture"] = dict(confirmed["capture"])
+            broken["capture"]["artifacts"] = [{
+                "kind": "screenshot", "path": "different.png", "sha256": "c" * 64
+            }]
+            broken["evidence_id"] = "synthetic-broken-capture"
+            store.add(dict(broken, status="candidate"))
+            store.review(
+                broken["evidence_id"],
+                status="confirmed",
+                reviewed_by="independent-reviewer",
+                reviewed_at="2026-12-24T06:02:00Z",
+            )
+            with self.assertRaisesRegex(EvidenceStoreError, "do not match artifact_hashes"):
+                store.validate_references(
+                    [broken["evidence_id"]], require_artifacts=True
                 )
 
     def test_duplicate_ids_and_invalid_address_domains_are_rejected(self):
