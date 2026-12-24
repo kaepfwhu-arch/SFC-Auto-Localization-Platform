@@ -197,6 +197,7 @@ def capture_mesen2_diz(
     pipe_name: str,
     route: dict[str, Any] | None = None,
     allow_controller_input: bool = False,
+    settings_file: str | Path | None = None,
     transport: Mesen2DizIPC | None = None,
 ) -> dict[str, Any]:
     """Capture screenshot, VRAM, CPU/PPU state and timing from the loaded ROM."""
@@ -221,6 +222,18 @@ def capture_mesen2_diz(
         raise MesenCaptureError("artifact_root must be a new or empty directory")
     root.mkdir(parents=True, exist_ok=True)
     tested_sha = sha256_file(rom_path)
+    settings_sha = None
+    if settings_file is not None:
+        settings_input = Path(settings_file).expanduser()
+        if settings_input.is_symlink():
+            raise MesenCaptureError("settings file must not be a symbolic link")
+        try:
+            settings_path = settings_input.resolve(strict=True)
+        except OSError as exc:
+            raise MesenCaptureError(f"settings file does not exist: {settings_input}: {exc}") from exc
+        if not settings_path.is_file():
+            raise MesenCaptureError("settings file is not a regular file")
+        settings_sha = sha256_file(settings_path)
 
     route_value = route or {"route_id": "current-state-snapshot", "events": []}
     if not isinstance(route_value, dict) or not isinstance(route_value.get("events", []), list):
@@ -359,7 +372,11 @@ def capture_mesen2_diz(
             "captured_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "scene_id": scene_id,
             "scene_description": "Captured from the already-loaded Mesen2-Diz instance.",
-            "emulator": {"name": "Mesen2", "version": emulator_version},
+            "emulator": {
+                "name": "Mesen2",
+                "version": emulator_version,
+                **({"settings_sha256": settings_sha} if settings_sha else {}),
+            },
             "input_route": route_record,
             "artifacts": artifacts,
             "notes": [
