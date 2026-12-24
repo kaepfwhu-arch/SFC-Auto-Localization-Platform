@@ -143,6 +143,7 @@ class CaptureComparisonTests(unittest.TestCase):
         self.assertTrue(report["compatibility"]["source_rom_sha256"])
         self.assertTrue(report["compatibility"]["input_route"])
         self.assertTrue(report["compatibility"]["tested_roms_differ"])
+        self.assertEqual(report["compatibility"]["settings_fingerprint"], "matched")
         self.assertFalse(report["screenshot"]["file_bytes_equal"])
         self.assertEqual(report["screenshot"]["comparison_scope"], "pixel_and_file_sha256")
         self.assertFalse(report["screenshot"]["pixel_comparison"]["pixel_equal"])
@@ -197,6 +198,7 @@ class CaptureComparisonTests(unittest.TestCase):
             "core_name": "snes9x",
             "core_version": "unknown",
             "core_sha256": "d" * 64,
+            "settings_sha256": "f" * 64,
         }
         self.baseline["emulator"] = dict(identity)
         self.candidate["emulator"] = dict(identity)
