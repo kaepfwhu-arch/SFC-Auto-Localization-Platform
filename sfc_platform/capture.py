@@ -118,6 +118,8 @@ def ingest_capture(
         raise CaptureIntakeError("capture source_rom_sha256 differs from the registered source ROM")
 
     test_path_input = Path(tested_rom_path).expanduser()
+    if test_path_input.is_symlink():
+        raise CaptureIntakeError("tested ROM must not be a symbolic link")
     try:
         test_path = test_path_input.resolve(strict=True)
     except OSError as exc:
