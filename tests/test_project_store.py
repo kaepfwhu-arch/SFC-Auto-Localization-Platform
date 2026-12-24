@@ -209,6 +209,8 @@ class ProjectStoreTests(unittest.TestCase):
                 occurred_at="2026-12-24T01:02:00Z",
             )
             self.assertEqual(failed["stages"]["extract"]["status"], "failed")
+            self.assertEqual(len(failed["stages"]["extract"]["attempts"]), 1)
+            self.assertEqual(failed["stages"]["extract"]["attempts"][0]["status"], "failed")
 
             with self.assertRaisesRegex(ProjectStoreError, "illegal transition"):
                 store.transition(
@@ -223,6 +225,120 @@ class ProjectStoreTests(unittest.TestCase):
                 occurred_at="2026-12-24T01:04:00Z",
             )
             self.assertEqual(ready_again["stages"]["extract"]["status"], "ready")
+            store.transition(
+                GAME_ID, stage_id="extract", next_status="running",
+                engine_commit=ENGINE_COMMIT, input_hashes={"source_rom": ROM_SHA},
+                occurred_at="2026-12-24T01:05:00Z",
+            )
+            done_again = store.transition(
+                GAME_ID, stage_id="extract", next_status="done",
+                engine_commit=ENGINE_COMMIT, input_hashes={"source_rom": ROM_SHA},
+                occurred_at="2026-12-24T01:06:00Z",
+            )
+            self.assertEqual(
+                [attempt["status"] for attempt in done_again["stages"]["extract"]["attempts"]],
+                ["failed", "done"],
+            )
+
+    def test_explicit_invalidation_cascades_and_preserves_attempt_history(self):
+        with tempfile.TemporaryDirectory() as temp:
+            store = ProjectStore(Path(temp) / "projects")
+            store.register(MANIFEST)
+            store.register_stage_catalog(GAME_ID, {
+                "status": "done",
+                "engine": {
+                    "name": "sfcloc",
+                    "version": "0.1.0",
+                    "repository": "sierbttoto/sfc-localization-harness-ci",
+                    "commit": ENGINE_COMMIT,
+                },
+                "stages": [
+                    {"id": "analyze", "requires": [], "description": "Upstream analysis"},
+                    {"id": "extract", "requires": ["analyze"], "description": "Dependent extraction"},
+                    {"id": "translate", "requires": ["extract"], "description": "Downstream translation"},
+                ],
+            })
+
+            def complete(stage_id: str, stamp: str) -> None:
+                store.transition(
+                    GAME_ID, stage_id=stage_id, next_status="ready",
+                    engine_commit=ENGINE_COMMIT, occurred_at=stamp,
+                )
+                store.transition(
+                    GAME_ID, stage_id=stage_id, next_status="running",
+                    engine_commit=ENGINE_COMMIT,
+                    input_hashes={"source_rom": ROM_SHA}, occurred_at=stamp,
+                )
+                store.transition(
+                    GAME_ID, stage_id=stage_id, next_status="done",
+                    engine_commit=ENGINE_COMMIT,
+                    input_hashes={"source_rom": ROM_SHA}, occurred_at=stamp,
+                )
+
+            complete("analyze", "2026-12-24T02:00:00Z")
+            complete("extract", "2026-12-24T02:01:00Z")
+            complete("translate", "2026-12-24T02:02:00Z")
+
+            with self.assertRaisesRegex(ProjectStoreError, "explicit confirmation"):
+                store.invalidate_stage(
+                    GAME_ID, stage_id="analyze",
+                    reason="upstream parser changed", confirmed=False,
+                )
+
+            result = store.invalidate_stage(
+                GAME_ID,
+                stage_id="analyze",
+                reason="upstream parser changed",
+                confirmed=True,
+                occurred_at="2026-12-24T02:03:00Z",
+            )
+            self.assertEqual(
+                result["invalidated_stage_ids"],
+                ["analyze", "extract", "translate"],
+            )
+            state = store.get_state(GAME_ID)
+            for stage_id in result["invalidated_stage_ids"]:
+                record = state["stages"][stage_id]
+                self.assertEqual(record["status"], "invalidated")
+                self.assertEqual(record["invalidation_reason"], "upstream parser changed")
+                self.assertEqual(record["attempts"][-1]["status"], "done")
+                self.assertEqual(len(record["invalidation_events"]), 1)
+
+            with self.assertRaisesRegex(ProjectStoreError, "requires done prerequisites: analyze"):
+                store.transition(
+                    GAME_ID, stage_id="extract", next_status="ready",
+                    engine_commit=ENGINE_COMMIT,
+                )
+
+            resumed = store.transition(
+                GAME_ID, stage_id="analyze", next_status="ready",
+                engine_commit=ENGINE_COMMIT,
+                occurred_at="2026-12-24T02:04:00Z",
+            )
+            self.assertNotIn("invalidated_at", resumed["stages"]["analyze"])
+            self.assertEqual(len(resumed["stages"]["analyze"]["invalidation_events"]), 1)
+            store.transition(
+                GAME_ID, stage_id="analyze", next_status="running",
+                engine_commit=ENGINE_COMMIT,
+                input_hashes={"source_rom": ROM_SHA},
+                occurred_at="2026-12-24T02:05:00Z",
+            )
+            rerun = store.transition(
+                GAME_ID, stage_id="analyze", next_status="done",
+                engine_commit=ENGINE_COMMIT,
+                input_hashes={"source_rom": ROM_SHA},
+                occurred_at="2026-12-24T02:06:00Z",
+            )
+            self.assertEqual(
+                [attempt["status"] for attempt in rerun["stages"]["analyze"]["attempts"]],
+                ["done", "done"],
+            )
+            ready_extract = store.transition(
+                GAME_ID, stage_id="extract", next_status="ready",
+                engine_commit=ENGINE_COMMIT,
+                occurred_at="2026-12-24T02:07:00Z",
+            )
+            self.assertEqual(ready_extract["stages"]["extract"]["status"], "ready")
 
     def test_transition_rejects_wrong_engine_or_source_rom_hash(self):
         with tempfile.TemporaryDirectory() as temp:
