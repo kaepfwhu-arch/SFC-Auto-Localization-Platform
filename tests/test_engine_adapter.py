@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from sfc_platform.engine import SfclocEngineAdapter
@@ -125,6 +127,61 @@ class PinnedEngineIntegrationTests(unittest.TestCase):
             self.assertEqual(stages["locate_text"]["status"], "not_implemented")
             self.assertEqual(hashlib.sha256(rom_path.read_bytes()).hexdigest(), digest)
             self.assertEqual(rom_path.stat().st_mode & 0o222, 0)
+
+    def test_missing_mesen_agent_remains_skipped(self):
+        engine_root_value = os.environ.get("SFCLOC_ENGINE_ROOT")
+        if not engine_root_value:
+            self.skipTest("SFCLOC_ENGINE_ROOT is not configured")
+        adapter = SfclocEngineAdapter(
+            Path(engine_root_value).resolve(), ENGINE_REPOSITORY, ENGINE_COMMIT,
+        )
+        # Verify the pin before hiding PATH; then isolate the subprocess from any
+        # optional assembler, patcher or emulator binaries on the runner.
+        identity = adapter._identity()
+        adapter._identity = lambda: identity
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            empty_path = root / "empty-bin"
+            empty_path.mkdir()
+            game_dir = root / "game"
+            workspace = root / "workspace"
+            game_dir.mkdir()
+            rom_path = root / "synthetic-only.sfc"
+            original = synthetic_lorom()
+            rom_path.write_bytes(original)
+            digest = hashlib.sha256(original).hexdigest()
+            (game_dir / "game.toml").write_text(
+                '[game]\\nid = "synthetic-fixture"\\n'
+                f'\\n[rom]\\nsha256 = "{digest}"\\n'
+                '\\n[emulator]\\nlua = ["scripts/acceptance.lua"]\\n',
+                encoding="utf-8",
+            )
+            project = {
+                "project_id": "synthetic-fixture",
+                "source_rom_sha256": digest,
+                "game_dir": str(game_dir),
+                "rom_path": str(rom_path),
+                "workspace": str(workspace),
+            }
+            workspace.mkdir()
+            (workspace / "state.json").write_text(json.dumps({
+                "game": "synthetic-fixture",
+                "stages": {"qa": {"status": "done"}},
+            }), encoding="utf-8")
+
+            with patch.dict(os.environ, {"PATH": str(empty_path), "SFCLOC_MESEN_AGENT": ""}):
+                diagnosis = adapter.doctor(project)
+                optional = diagnosis["optional_tools"]
+                self.assertFalse(optional["asar"])
+                self.assertFalse(optional["flips"])
+                self.assertFalse(optional["mesen_agent"])
+
+                result = adapter.run_stage(project, "emulator")
+                self.assertEqual(result["status"], "skipped")
+                self.assertIn("NOT performed", result["notes"][0])
+
+            self.assertEqual(hashlib.sha256(rom_path.read_bytes()).hexdigest(), digest)
 
     def test_source_hash_mismatch_blocks_inspection(self):
         engine_root_value = os.environ.get("SFCLOC_ENGINE_ROOT")
