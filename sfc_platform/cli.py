@@ -11,6 +11,7 @@ from typing import Any
 
 from jsonschema import Draft202012Validator
 
+from .state import ProjectStore, ProjectStoreError
 from .translation import (
     TranslationGatewayError,
     package_engine_export,
@@ -137,12 +138,77 @@ def _validate_result(args: argparse.Namespace) -> int:
     return 0 if report["status"] == "done" else 2
 
 
+def _register_project(args: argparse.Namespace) -> int:
+    manifest = _read_json(args.manifest)
+    store = ProjectStore(args.private_root)
+    project = store.register(manifest)
+    print(json.dumps({
+        "status": "registered",
+        "game_id": project["game_id"],
+        "source_rom_sha256": project["rom"]["sha256"],
+    }, ensure_ascii=False, sort_keys=True))
+    return 0
+
+
+def _transition_stage(args: argparse.Namespace) -> int:
+    store = ProjectStore(args.private_root)
+    input_hashes = _read_json(args.input_hashes) if args.input_hashes else None
+    output_hashes = _read_json(args.output_hashes) if args.output_hashes else None
+    state = store.transition(
+        args.game_id,
+        stage_id=args.stage_id,
+        next_status=args.status,
+        engine_commit=args.engine_commit,
+        input_hashes=input_hashes,
+        output_hashes=output_hashes,
+        notes=args.note,
+        evidence_ids=args.evidence_id,
+        command=args.command,
+        occurred_at=args.occurred_at,
+    )
+    record = state["stages"][args.stage_id]
+    print(json.dumps({
+        "status": record["status"],
+        "game_id": state["game_id"],
+        "stage_id": args.stage_id,
+        "updated_at": state["updated_at"],
+    }, ensure_ascii=False, sort_keys=True))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m sfc_platform",
         description="Package and validate SFC localization translation jobs.",
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
+
+    register = subparsers.add_parser(
+        "register-project",
+        help="Validate and register a project manifest in a private local directory.",
+    )
+    register.add_argument("--manifest", required=True, help="Project manifest JSON; contains ROM identity, never ROM bytes.")
+    register.add_argument("--private-root", required=True, help="Private local directory outside the public repository.")
+    register.set_defaults(handler=_register_project)
+
+    transition = subparsers.add_parser(
+        "transition-stage",
+        help="Apply one validated stage-state transition to a registered project.",
+    )
+    transition.add_argument("--private-root", required=True)
+    transition.add_argument("--game-id", required=True)
+    transition.add_argument("--stage-id", required=True)
+    transition.add_argument("--status", required=True, choices=[
+        "ready", "running", "done", "failed", "blocked", "waiting", "skipped", "not_implemented"
+    ])
+    transition.add_argument("--engine-commit", required=True)
+    transition.add_argument("--input-hashes", help="JSON object of input paths to SHA-256 hashes.")
+    transition.add_argument("--output-hashes", help="JSON object of output paths to SHA-256 hashes.")
+    transition.add_argument("--note", action="append", default=[], help="Repeat for multiple notes.")
+    transition.add_argument("--evidence-id", action="append", default=[], help="Repeat for multiple evidence IDs.")
+    transition.add_argument("--command", default="")
+    transition.add_argument("--occurred-at", help="Optional ISO-8601 timestamp with timezone.")
+    transition.set_defaults(handler=_transition_stage)
 
     package = subparsers.add_parser(
         "package-export",
@@ -171,7 +237,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         return int(args.handler(args))
-    except (CliInputError, TranslationGatewayError, OSError, ValueError, TypeError) as exc:
+    except (CliInputError, TranslationGatewayError, ProjectStoreError, OSError, ValueError, TypeError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 
