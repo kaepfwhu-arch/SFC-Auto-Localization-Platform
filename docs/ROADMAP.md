@@ -7,19 +7,19 @@ This roadmap separates verified capability from planned work. A phase is complet
 - [x] Create a dedicated platform repository.
 - [x] Define repository boundaries between public platform, public engine CI, and private game research.
 - [x] Define read-only source ROM and private workspace rules.
-- [ ] Add CI workflow linting and documentation checks.
+- [x] Add an initial GitHub Actions workflow for schema contract tests (workflow YAML linting and documentation checks remain future work).
 - [ ] Add repository security policy and contribution guidance.
 
 Acceptance: public repository contains generic code/docs only; no ROMs, extracted scripts, complete translations, screenshots, dumps or secrets.
 
 ## Phase 1 — Project manifest and state model
 
-- [ ] Define a versioned project manifest schema (game ID, ROM identity, mapper, language, table/font profiles, engine pin, workspace path).
-- [ ] Define stage-state and evidence-record schemas.
+- [x] Define the initial versioned project manifest schema (game ID, ROM identity, mapper, language, engine pin, workspace path; table/font profiles will be added as configuration schemas evolve).
+- [x] Define stage-state and evidence-record schemas.
 - [ ] Add a template game project with synthetic data only.
-- [ ] Add validation tests for missing fields, invalid hashes, unknown stage IDs and illegal status transitions.
+- [x] Add synthetic schema contract tests for required fields, malformed hashes, unknown properties, status vocabulary and evidence address domains. (Unknown stage IDs and illegal transitions still need runtime validator tests.)
 
-Acceptance: a project can be registered and validated without uploading or modifying a ROM.
+Acceptance: initial manifest/state/evidence structures are schema-validated using synthetic metadata; runtime project registration and state-transition validation remain to be implemented.
 
 ## Phase 2 — Engine adapter
 
