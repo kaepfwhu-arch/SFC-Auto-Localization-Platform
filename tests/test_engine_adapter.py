@@ -10,10 +10,13 @@ import tempfile
 import zlib
 import unittest
 from unittest.mock import patch
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
 from pathlib import Path
 
 from sfc_platform.engine import SfclocEngineAdapter
 from sfc_platform.state import ProjectStore, ProjectStoreError
+from sfc_platform.cli import main as platform_main
 from sfc_platform.translation import (
     build_translation_result,
     package_engine_export,
@@ -341,6 +344,109 @@ lua = ["scripts/acceptance.lua"]
             self.assertEqual(updated["stages"]["identify"]["status"], "done")
             self.assertEqual(updated["stages"]["analyze"]["status"], "done")
             self.assertEqual(updated["stages"]["locate_text"]["status"], "ready")
+
+    def test_execute_stage_cli_runs_pinned_engine_and_enforces_real_prerequisites(self):
+        engine_root_value = os.environ.get("SFCLOC_ENGINE_ROOT")
+        if not engine_root_value:
+            self.skipTest("SFCLOC_ENGINE_ROOT is not configured")
+        engine_root = Path(engine_root_value).resolve()
+        adapter = SfclocEngineAdapter(
+            engine_root, ENGINE_REPOSITORY, ENGINE_COMMIT,
+        )
+        stage_response = adapter.list_stages()
+        self.assertEqual(stage_response["status"], "done", stage_response["notes"])
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            private_root = root / "private-projects"
+            game_dir = root / "game-config"
+            workspace = root / "engine-workspace"
+            game_dir.mkdir()
+            rom_path = root / "synthetic-only.sfc"
+            original = synthetic_lorom()
+            rom_path.write_bytes(original)
+            digest = hashlib.sha256(original).hexdigest()
+            crc = f"{zlib.crc32(original) & 0xFFFFFFFF:08X}"
+            (game_dir / "game.toml").write_text(
+                f'''[game]
+id = "execute-stage-fixture"
+title = "Execute Stage Fixture"
+
+[rom]
+sha256 = "{digest}"
+''',
+                encoding="utf-8",
+            )
+            manifest = {
+                "schema_version": 1,
+                "game_id": "execute-stage-fixture",
+                "title": "Execute Stage Fixture",
+                "source_language": "ja-JP",
+                "target_language": "zh-Hant-TW",
+                "rom": {
+                    "file_name": rom_path.name,
+                    "size_bytes": len(original),
+                    "crc32": crc,
+                    "sha256": digest,
+                    "mapper": "LoROM",
+                },
+                "engine": {
+                    "repository": ENGINE_REPOSITORY,
+                    "commit": ENGINE_COMMIT,
+                    "engine_name": "sfcloc",
+                },
+                "workspace": str(workspace),
+            }
+            manifest_path = root / "project.json"
+            manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+            stage_list_path = root / "engine-stage-list.json"
+            stage_list_path.write_text(json.dumps(stage_response), encoding="utf-8")
+
+            self.assertEqual(platform_main([
+                "register-project",
+                "--manifest", str(manifest_path),
+                "--private-root", str(private_root),
+            ]), 0)
+            self.assertEqual(platform_main([
+                "register-stage-catalog",
+                "--private-root", str(private_root),
+                "--game-id", manifest["game_id"],
+                "--engine-stage-list", str(stage_list_path),
+            ]), 0)
+
+            common = [
+                "execute-stage",
+                "--private-root", str(private_root),
+                "--game-id", manifest["game_id"],
+                "--engine-root", str(engine_root),
+                "--game-dir", str(game_dir),
+                "--rom-path", str(rom_path),
+                "--workspace", str(workspace),
+            ]
+
+            identify_output = StringIO()
+            with redirect_stdout(identify_output):
+                identify_code = platform_main(common + ["--stage-id", "identify"])
+            self.assertEqual(identify_code, 0, identify_output.getvalue())
+            identify_state = ProjectStore(private_root).get_state(manifest["game_id"])
+            self.assertEqual(identify_state["stages"]["identify"]["status"], "done")
+
+            analyze_output = StringIO()
+            with redirect_stdout(analyze_output):
+                analyze_code = platform_main(common + ["--stage-id", "analyze"])
+            self.assertEqual(analyze_code, 0, analyze_output.getvalue())
+            state = ProjectStore(private_root).get_state(manifest["game_id"])
+            self.assertEqual(state["stages"]["analyze"]["status"], "done")
+
+            blocked_error = StringIO()
+            with redirect_stderr(blocked_error):
+                blocked_code = platform_main(common + ["--stage-id", "extract"])
+            self.assertEqual(blocked_code, 2)
+            self.assertIn("requires done prerequisites", blocked_error.getvalue())
+            self.assertEqual(
+                hashlib.sha256(rom_path.read_bytes()).hexdigest(),
+                digest,
+            )
 
     def test_translation_job_export_and_result_validation(self):
         engine_root_value = os.environ.get("SFCLOC_ENGINE_ROOT")
