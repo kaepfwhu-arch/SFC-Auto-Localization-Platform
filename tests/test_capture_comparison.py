@@ -4,12 +4,14 @@ from __future__ import annotations
 import hashlib
 import json
 import tempfile
+from io import BytesIO
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
 
 from jsonschema import Draft202012Validator, FormatChecker
+from PIL import Image
 
 from sfc_platform.cli import main
 from sfc_platform.compare import CaptureComparisonError, compare_capture_packages
@@ -22,6 +24,15 @@ CANDIDATE_TEST_SHA = "c" * 64
 
 def sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
+
+
+def synthetic_png(*, pixel: tuple[int, int, int] | None = None) -> bytes:
+    image = Image.new("RGB", (4, 4), (0, 0, 0))
+    if pixel is not None:
+        image.putpixel((1, 2), pixel)
+    output = BytesIO()
+    image.save(output, format="PNG")
+    return output.getvalue()
 
 
 def capture_manifest(capture_id, tested_sha, artifacts, *, route_id="power-on-title"):
@@ -64,13 +75,13 @@ class CaptureComparisonTests(unittest.TestCase):
         candidate_vram[100] = 0x33
 
         self.base_files = {
-            "screenshot.png": b"synthetic baseline screenshot bytes",
+            "screenshot.png": synthetic_png(),
             "vram.bin": bytes(base_vram),
             "ipc-info.json": b'{"pipe":"baseline"}',
             "ppu-state.json": b'{"frame":100}',
         }
         self.candidate_files = {
-            "screenshot.png": b"synthetic candidate screenshot bytes",
+            "screenshot.png": synthetic_png(pixel=(255, 0, 0)),
             "vram.bin": bytes(candidate_vram),
             "ipc-info.json": b'{"pipe":"candidate"}',
             "ppu-state.json": b'{"frame":100}',
@@ -132,7 +143,10 @@ class CaptureComparisonTests(unittest.TestCase):
         self.assertTrue(report["compatibility"]["input_route"])
         self.assertTrue(report["compatibility"]["tested_roms_differ"])
         self.assertFalse(report["screenshot"]["file_bytes_equal"])
-        self.assertEqual(report["screenshot"]["comparison_scope"], "file_sha256_only")
+        self.assertEqual(report["screenshot"]["comparison_scope"], "pixel_and_file_sha256")
+        self.assertFalse(report["screenshot"]["pixel_comparison"]["pixel_equal"])
+        self.assertEqual(report["screenshot"]["pixel_comparison"]["total_pixels"], 16)
+        self.assertEqual(report["screenshot"]["pixel_comparison"]["differing_pixels"], 1)
         self.assertEqual(report["vram"]["status"], "compared")
         self.assertEqual(report["vram"]["size_bytes"], 65536)
         self.assertEqual(report["vram"]["differing_bytes"], 3)
@@ -225,6 +239,16 @@ class CaptureComparisonTests(unittest.TestCase):
         report = json.loads(output.read_text(encoding="utf-8"))
         self.assertEqual(report["status"], "done")
         self.assertIn('"vram_differing_bytes": 3', stdout.getvalue())
+        diff_path = output.with_suffix(".diff.png")
+        self.assertTrue(diff_path.is_file())
+        self.assertEqual(
+            Image.open(diff_path).convert("RGB").getpixel((1, 2)),
+            (255, 0, 0),
+        )
+        self.assertEqual(
+            report["screenshot"]["pixel_comparison"]["diff_image"]["sha256"],
+            sha(diff_path.read_bytes()),
+        )
 
     def test_cli_returns_partial_when_vram_is_missing_from_one_capture(self):
         self.candidate["artifacts"] = [self.candidate["artifacts"][0]]
