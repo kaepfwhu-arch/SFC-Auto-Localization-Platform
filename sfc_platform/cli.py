@@ -169,6 +169,20 @@ def _review_evidence(args: argparse.Namespace) -> int:
     return 0
 
 
+def _register_stage_catalog(args: argparse.Namespace) -> int:
+    engine_response = _read_json(args.engine_stage_list)
+    store = ProjectStore(args.private_root)
+    catalog = store.register_stage_catalog(args.game_id, engine_response)
+    print(json.dumps({
+        "status": "registered",
+        "game_id": args.game_id,
+        "engine_commit": catalog["engine"]["commit"],
+        "catalog_sha256": catalog["catalog_sha256"],
+        "stage_count": len(catalog["stages"]),
+    }, ensure_ascii=False, sort_keys=True))
+    return 0
+
+
 def _register_project(args: argparse.Namespace) -> int:
     manifest = _read_json(args.manifest)
     store = ProjectStore(args.private_root)
@@ -234,6 +248,15 @@ def build_parser() -> argparse.ArgumentParser:
     evidence_review.add_argument("--reviewed-by", required=True)
     evidence_review.add_argument("--reviewed-at", help="Optional ISO-8601 timestamp with timezone.")
     evidence_review.set_defaults(handler=_review_evidence)
+
+    stage_catalog = subparsers.add_parser(
+        "register-stage-catalog",
+        help="Register the stage dependency catalog returned by the pinned engine adapter.",
+    )
+    stage_catalog.add_argument("--private-root", required=True)
+    stage_catalog.add_argument("--game-id", required=True)
+    stage_catalog.add_argument("--engine-stage-list", required=True, help="JSON from adapter.list_stages().")
+    stage_catalog.set_defaults(handler=_register_stage_catalog)
 
     register = subparsers.add_parser(
         "register-project",
