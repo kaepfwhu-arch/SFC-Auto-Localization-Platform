@@ -215,10 +215,22 @@ class EmulatorCaptureIntakeTests(unittest.TestCase):
         self.assertEqual(output["status"], "candidate")
         self.assertEqual(output["tested_rom_sha256"], self.tested_hash)
 
+    def test_tested_rom_symlink_is_rejected(self):
+        link = self.root / "candidate-link.sfc"
+        link.symlink_to(self.rom_path)
+        with self.assertRaisesRegex(CaptureIntakeError, "tested ROM must not be a symbolic link"):
+            ingest_capture(
+                private_root=self.private_root,
+                game_id=self.project["game_id"],
+                manifest_path=self.manifest_path,
+                artifact_root=self.artifact_root,
+                tested_rom_path=link,
+            )
+
     def test_save_state_route_requires_state_hash(self):
         self.manifest["input_route"]["initial_state"] = "save_state"
         self.write_manifest()
-        with self.assertRaisesRegex(CaptureIntakeError, "schema validation failed"):
+        with self.assertRaisesRegex(CaptureIntakeError, "schema.json validation failed"):
             self.ingest()
 
 
