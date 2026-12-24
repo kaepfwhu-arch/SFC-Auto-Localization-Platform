@@ -65,11 +65,11 @@ The generic `ingest-capture` command remains available for trusted external runn
 
 ## Baseline/candidate comparison
 
-The `compare-captures` CLI compares two private capture packages only after checking that game ID, registered source-ROM SHA-256, scene ID, full emulator/core identity and input-route manifest are identical. The loaded/tested ROM hashes are recorded separately and are expected to differ when comparing a candidate build against the original baseline.
+The `compare-captures` CLI compares two private capture packages only after checking that game ID, registered source-ROM SHA-256, scene ID, full emulator/core identity and input-route manifest are identical. The loaded/tested ROM hashes are recorded separately and are expected to differ when comparing a candidate build against the original baseline. Both captures must also have the same optional `settings_sha256` fingerprint for the report to be complete; a missing fingerprint makes the report `partial`, while two different recorded fingerprints reject comparison.
 
 The report retains screenshot artifact hashes and also decodes both PNGs to compute pixel equality, differing-pixel count/ratio, mean and maximum channel difference. The CLI writes a separate private difference PNG beside the JSON report by default. When both sides contain exactly 64 KiB VRAM artifacts, it counts changed VRAM bytes and lists contiguous offset ranges. If one or both captures lack VRAM, the report is `partial`; the command does not silently treat missing VRAM as a match. The report schema is `schemas/capture-comparison-report.schema.json`.
 
-Capture schema v1 does not record a full emulator-settings fingerprint. The report marks settings as `not_recorded`, so matching emulator/core identity (including the exact Snes9x core SHA-256 when available) and route is necessary but not sufficient to prove identical rendering options. Snes9x PPU-register capture and settings fingerprinting remain future work. Pixel and VRAM differences do not infer whether the game renders or reads correctly; a reviewer still needs to inspect the actual private captures.
+The optional `settings_sha256` is computed from an operator-selected private settings file; neither the path nor file content is stored in the manifest. Matching hashes prove the selected file bytes match, but do not independently prove that the emulator loaded or applied every option in that file. Full effective runtime-settings capture and Snes9x PPU-register capture remain future work. Pixel and VRAM differences do not infer whether the game renders or reads correctly; a reviewer still needs to inspect the actual private captures.
 
 ## Verification boundary and known gaps
 
