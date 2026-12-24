@@ -14,6 +14,7 @@ from jsonschema import Draft202012Validator
 
 from .engine import SfclocEngineAdapter
 from .capture import CaptureIntakeError, ingest_capture
+from .mesen2_diz import MesenCaptureError, capture_mesen2_diz
 from .evidence import EvidenceStore, EvidenceStoreError
 from .stages import StageCatalogError, normalize_stage_catalog
 from .state import ProjectStore, ProjectStoreError
@@ -141,6 +142,39 @@ def _validate_result(args: argparse.Namespace) -> int:
         "report": str(args.report),
     }, ensure_ascii=False, sort_keys=True))
     return 0 if report["status"] == "done" else 2
+
+
+def _capture_mesen2_diz(args: argparse.Namespace) -> int:
+    route = _read_json(args.route_json) if args.route_json else None
+    captured = capture_mesen2_diz(
+        tested_rom_path=args.tested_rom,
+        source_rom_sha256=args.source_rom_sha256,
+        game_id=args.game_id,
+        capture_id=args.capture_id,
+        scene_id=args.scene_id,
+        emulator_version=args.emulator_version,
+        artifact_root=args.artifact_root,
+        pipe_name=args.pipe_name,
+        route=route,
+        allow_controller_input=args.allow_controller_input,
+    )
+    record = ingest_capture(
+        private_root=args.private_root,
+        game_id=args.game_id,
+        manifest_path=captured["manifest_path"],
+        artifact_root=captured["artifact_root"],
+        tested_rom_path=args.tested_rom,
+    )
+    print(json.dumps({
+        "status": "candidate",
+        "evidence_id": record["evidence_id"],
+        "game_id": record["game_id"],
+        "tested_rom_sha256": captured["tested_rom_sha256"],
+        "frames_stepped": captured["frames_stepped"],
+        "artifact_count": len(captured["artifacts"]),
+        "artifact_hashes": record["artifact_hashes"],
+    }, ensure_ascii=False, sort_keys=True))
+    return 0
 
 
 def _ingest_capture(args: argparse.Namespace) -> int:
@@ -431,6 +465,23 @@ def build_parser() -> argparse.ArgumentParser:
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
+    mesen_capture = subparsers.add_parser(
+        "capture-mesen2-diz",
+        help="Capture the currently loaded Mesen2-Diz ROM, screenshot, VRAM and CPU/PPU state.",
+    )
+    mesen_capture.add_argument("--private-root", required=True)
+    mesen_capture.add_argument("--game-id", required=True)
+    mesen_capture.add_argument("--tested-rom", required=True, help="Exact ROM file currently loaded in Mesen2-Diz.")
+    mesen_capture.add_argument("--source-rom-sha256", required=True, help="Registered original source ROM SHA-256.")
+    mesen_capture.add_argument("--capture-id", required=True)
+    mesen_capture.add_argument("--scene-id", required=True)
+    mesen_capture.add_argument("--emulator-version", required=True, help="Mesen2-Diz version shown by the local application.")
+    mesen_capture.add_argument("--artifact-root", required=True, help="New/empty private directory for screenshots and dumps.")
+    mesen_capture.add_argument("--pipe-name", required=True, help="Mesen2-Diz IPC pipe name.")
+    mesen_capture.add_argument("--route-json", help="Optional {route_id, events} JSON for deterministic controller replay.")
+    mesen_capture.add_argument("--allow-controller-input", action="store_true", help="Explicitly allow replay; may advance game state or trigger game save logic.")
+    mesen_capture.set_defaults(handler=_capture_mesen2_diz)
+
     capture_ingest = subparsers.add_parser(
         "ingest-capture",
         help="Verify local emulator capture artifacts and add private candidate evidence.",
@@ -557,7 +608,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         return int(args.handler(args))
-    except (CliInputError, TranslationGatewayError, ProjectStoreError, EvidenceStoreError, CaptureIntakeError, StageCatalogError, OSError, ValueError, TypeError) as exc:
+    except (CliInputError, TranslationGatewayError, ProjectStoreError, EvidenceStoreError, CaptureIntakeError, MesenCaptureError, StageCatalogError, OSError, ValueError, TypeError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 
