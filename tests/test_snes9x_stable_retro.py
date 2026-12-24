@@ -236,6 +236,10 @@ class StableRetroCaptureTests(unittest.TestCase):
         manifest = _load_capture_manifest(captured["manifest_path"])
         self.assertEqual(manifest["emulator"]["name"], "Snes9x")
         self.assertEqual(manifest["emulator"]["core_name"], "snes9x")
+        self.assertEqual(
+            manifest["emulator"]["core_sha256"],
+            sha(self.core_path.read_bytes()),
+        )
         self.assertEqual(manifest["input_route"]["initial_state"], "power_on")
         self.assertEqual(captured["frames_stepped"], 0)
         self.assertTrue((self.root / "capture-output" / "screenshot.png").is_file())
