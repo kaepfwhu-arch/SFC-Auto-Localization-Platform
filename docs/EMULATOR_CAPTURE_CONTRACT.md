@@ -34,7 +34,7 @@ The IPC command names and payload shapes follow the Mesen2-Diz IPC reference: [A
 
 `capture-snes9x-stable-retro` creates a fresh Stable-Retro session and verifies that the selected libretro core identifies as Snes9x. It records Stable-Retro version, core version and core SHA-256, then replays an optional frame-indexed route and writes an RGB framebuffer screenshot.
 
-This adapter currently does **not** expose raw VRAM/PPU memory. Its runtime metadata marks VRAM capture as unavailable, and it does not create a VRAM artifact. Do not treat the framebuffer screenshot as a VRAM dump. The Stable-Retro project documents its Python API and bundled-core interfaces at [Stable-Retro Python API](https://stable-retro.farama.org/main/python/) and [release notes](https://stable-retro.farama.org/main/release_notes/).
+The runner reads the standard libretro `RETRO_MEMORY_VIDEO_RAM` region (memory ID 3) from the active Snes9x core via `retro_get_memory_data` and `retro_get_memory_size`. It accepts only the expected 65,536-byte SNES VRAM region and writes it as `vram.bin`. If the selected core does not expose those exports or reports a different region size, the capture continues with an explicit `vram_capture.status = unavailable` and no VRAM artifact. This path captures VRAM only, not PPU registers/state. The Stable-Retro project documents its Python API and bundled-core interfaces at [Stable-Retro Python API](https://stable-retro.farama.org/main/python/) and [release notes](https://stable-retro.farama.org/main/release_notes/).
 
 ## Shared private intake and review
 
@@ -65,6 +65,6 @@ The generic `ingest-capture` command remains available for trusted external runn
 
 ## Verification boundary and known gaps
 
-The Mesen2-Diz and Stable-Retro runners are local execution tools, not proof that a real game passed acceptance. Intake verifies files and provenance values; it cannot independently prove that a claimed scene was displayed or that a user-supplied route accurately describes the actions performed. The Mesen runner gets runtime state from the attached emulator; the Stable-Retro runner currently gets a framebuffer and core identity only.
+The Mesen2-Diz and Stable-Retro runners are local execution tools, not proof that a real game passed acceptance. Intake verifies files and provenance values; it cannot independently prove that a claimed scene was displayed or that a user-supplied route accurately describes the actions performed. The Mesen runner gets runtime state from the attached emulator; the Stable-Retro runner gets a framebuffer, core identity and a 64 KiB VRAM block when the core exposes the standard memory API.
 
 CI uses fake IPC transports and synthetic ROM/core fixtures. A successful CI run proves that the adapters follow the contract and fail safely under test conditions. It does not prove compatibility with a particular installed Mesen2-Diz version, a particular computer's Snes9x core, or any commercial game. Real-game acceptance still requires running the local adapter against the exact target ROM, inspecting the resulting private screenshot/dumps and explicitly reviewing the evidence.
