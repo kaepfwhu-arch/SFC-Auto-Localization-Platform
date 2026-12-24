@@ -164,8 +164,35 @@ class EvidenceStore:
                 raise EvidenceStoreError(f"evidence {evidence_id} source ROM SHA-256 differs from registered source_rom")
             if item.get("status") != "confirmed":
                 raise EvidenceStoreError(f"evidence {evidence_id} must be confirmed before it can be attached to a stage")
-            if require_artifacts and not item.get("artifact_hashes"):
-                raise EvidenceStoreError(f"evidence {evidence_id} must include artifact_hashes for emulator-stage acceptance")
+            if require_artifacts:
+                if not item.get("artifact_hashes"):
+                    raise EvidenceStoreError(
+                        f"evidence {evidence_id} must include artifact_hashes for emulator-stage acceptance"
+                    )
+                capture = item.get("capture")
+                if not isinstance(capture, dict):
+                    raise EvidenceStoreError(
+                        f"evidence {evidence_id} must include verified emulator capture metadata"
+                    )
+                capture_artifacts = capture.get("artifacts", [])
+                if not any(
+                    isinstance(artifact, dict) and artifact.get("kind") == "screenshot"
+                    for artifact in capture_artifacts
+                ):
+                    raise EvidenceStoreError(
+                        f"evidence {evidence_id} capture metadata must include a screenshot"
+                    )
+                captured_hashes = {
+                    artifact["path"]: artifact["sha256"]
+                    for artifact in capture_artifacts
+                    if isinstance(artifact, dict)
+                    and isinstance(artifact.get("path"), str)
+                    and isinstance(artifact.get("sha256"), str)
+                }
+                if captured_hashes != item["artifact_hashes"]:
+                    raise EvidenceStoreError(
+                        f"evidence {evidence_id} capture artifact hashes do not match artifact_hashes"
+                    )
             records.append(item)
         return records
 
