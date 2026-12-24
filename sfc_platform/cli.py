@@ -13,6 +13,7 @@ from typing import Any
 from jsonschema import Draft202012Validator
 
 from .engine import SfclocEngineAdapter
+from .capture import CaptureIntakeError, ingest_capture
 from .evidence import EvidenceStore, EvidenceStoreError
 from .stages import StageCatalogError, normalize_stage_catalog
 from .state import ProjectStore, ProjectStoreError
@@ -140,6 +141,24 @@ def _validate_result(args: argparse.Namespace) -> int:
         "report": str(args.report),
     }, ensure_ascii=False, sort_keys=True))
     return 0 if report["status"] == "done" else 2
+
+
+def _ingest_capture(args: argparse.Namespace) -> int:
+    record = ingest_capture(
+        private_root=args.private_root,
+        game_id=args.game_id,
+        manifest_path=args.manifest,
+        artifact_root=args.artifact_root,
+        tested_rom_path=args.tested_rom,
+    )
+    print(json.dumps({
+        "status": record["status"],
+        "game_id": record["game_id"],
+        "evidence_id": record["evidence_id"],
+        "tested_rom_sha256": record["capture"]["tested_rom_sha256"],
+        "artifact_hashes": record["artifact_hashes"],
+    }, ensure_ascii=False, sort_keys=True))
+    return 0
 
 
 def _add_evidence(args: argparse.Namespace) -> int:
@@ -412,6 +431,17 @@ def build_parser() -> argparse.ArgumentParser:
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
+    capture_ingest = subparsers.add_parser(
+        "ingest-capture",
+        help="Verify local emulator capture artifacts and add private candidate evidence.",
+    )
+    capture_ingest.add_argument("--private-root", required=True)
+    capture_ingest.add_argument("--game-id", required=True)
+    capture_ingest.add_argument("--manifest", required=True, help="Versioned emulator capture manifest JSON.")
+    capture_ingest.add_argument("--artifact-root", required=True, help="Private directory containing capture artifact files.")
+    capture_ingest.add_argument("--tested-rom", required=True, help="Exact ROM file loaded in the emulator; hashed but never modified.")
+    capture_ingest.set_defaults(handler=_ingest_capture)
+
     evidence_add = subparsers.add_parser(
         "add-evidence",
         help="Add a candidate/hypothesis evidence record to a private project.",
@@ -527,7 +557,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         return int(args.handler(args))
-    except (CliInputError, TranslationGatewayError, ProjectStoreError, EvidenceStoreError, StageCatalogError, OSError, ValueError, TypeError) as exc:
+    except (CliInputError, TranslationGatewayError, ProjectStoreError, EvidenceStoreError, CaptureIntakeError, StageCatalogError, OSError, ValueError, TypeError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 
